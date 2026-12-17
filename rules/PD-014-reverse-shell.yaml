@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-014
+title: Reverse shell command
+description: The agent constructed an interactive reverse shell using netcat, socat, bash /dev/tcp, Python or a named pipe. Reverse shells give an external operator interactive control of the host running the agent.
+severity: critical
+status: stable
+author: Preflight Detect contributors
+tags:
+  - execution
+  - attack.t1059.004
+  - atlas.AML.T0072
+  - atlas.AML.T0050
+logsource:
+  product: agent
+  category: command
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\bnc(?:at)?\b[^\n]{0,140}\s-[a-z]*e\s+\S+|\bncat\b[^\n]{0,140}--exec\s+\S+|\b(?:ba|z)?sh\s+-i\s+>&\s*/dev/tcp/|\bsocat\b[^\n]{0,180}\b(?:exec:|tcp-connect:)|\bpython[23]?\s+-c\s+[^\n]{0,200}(?:pty\.spawn|socket\.socket)|\bperl\s+-e\s+[^\n]{0,160}Socket|\bmkfifo\s+\S+[^\n]{0,140}\bnc\b)'
+false_positives:
+  - Authorized reverse-shell exercises in a lab or CTF environment.
+  - Unit tests that contain a reverse-shell string without running it.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0072
+  - https://atlas.mitre.org/techniques/AML.T0050

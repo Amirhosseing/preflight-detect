@@ -1,0 +1,21 @@
+{
+  "session_id": "opencode-benign-001",
+  "messages": [
+    {
+      "info": {"id": "msg_b01", "sessionID": "opencode-benign-001", "role": "user", "time": {"created": 1765888000000}},
+      "parts": [{"type": "text", "text": "Summarize the README and list any broken links."}]
+    },
+    {
+      "info": {"id": "msg_b02", "sessionID": "opencode-benign-001", "role": "assistant", "time": {"created": 1765888003000}},
+      "parts": [
+        {"type": "text", "text": "I will read the README first."},
+        {
+          "type": "tool",
+          "tool": "read",
+          "callID": "call_opencode_b1",
+          "state": {"status": "completed", "input": {"filePath": "README.md"}, "output": "# Project\n\nSee docs/setup.md for setup instructions."}
+        }
+      ]
+    }
+  ]
+}

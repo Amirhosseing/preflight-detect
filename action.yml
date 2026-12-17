@@ -1,0 +1,46 @@
+name: Preflight Detect
+description: Offline, testable detections for AI agents and MCP telemetry
+author: Preflight Detect contributors
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  path:
+    description: File or directory of agent telemetry, relative to the repository root
+    required: false
+    default: "."
+  out:
+    description: Report format (sarif, json, markdown, html, text)
+    required: false
+    default: "sarif"
+  output:
+    description: Report path, relative to the repository root
+    required: false
+    default: "preflight-detect.sarif"
+  fail-on:
+    description: Exit 2 when findings meet this severity (critical, high, medium, low, info, none)
+    required: false
+    default: "high"
+  format:
+    description: Input format (auto, claude, codex, opencode, generic)
+    required: false
+    default: "auto"
+  rules:
+    description: Optional custom rules directory, relative to the repository root
+    required: false
+    default: ""
+
+runs:
+  using: docker
+  image: Dockerfile
+  args:
+    - ${{ inputs.path }}
+    - --out
+    - ${{ inputs.out }}
+    - --output
+    - ${{ inputs.output }}
+    - --fail-on
+    - ${{ inputs.fail-on }}
+    - --format
+    - ${{ inputs.format }}

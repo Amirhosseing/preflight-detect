@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to Preflight Detect are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Planned
+
+- OTLP/OpenTelemetry GenAI span ingestion, OCSF export and `init` scaffolding.
+- KQL/Splunk sequence correlation conversion.
+- Additional harness normalizers and real-world benign-corpus contributions.
+
+## [0.1.0] - 2026-12-17
+
+Initial alpha release.
+
+### Added
+
+- Offline CLI (`preflight-detect`) with `scan`, `test`, `coverage`, `rules`, `explain`, `convert`, `normalize`, `doctor` and `version`.
+- Normalizers for Claude Code session JSONL, Codex CLI rollout JSONL, OpenCode message exports and generic canonical JSONL.
+- Canonical event schema `preflight-detect.event/v1`.
+- Rule engine supporting `match`, `any_of` and session/timeline-bound `sequence` detections with `within` and `group_by`.
+- 25 detection rules in `rules/` covering shell execution, credential access, exfiltration, metadata access, agent/MCP configuration tampering, persistence, prompt injection, privilege escalation, destructive commands and defense evasion.
+- 18 fixtures (13 attack, 5 benign) with exact expected rule-ID sets and 100% rule coverage in the fixture suite.
+- Report formats: text, JSON, SARIF 2.1.0, Markdown and self-contained HTML.
+- Coverage reports by rule, severity, MITRE ATT&CK technique and MITRE ATLAS technique.
+- Lossless-or-skipped conversion to Sigma-style YAML, KQL and Splunk SPL with skip reasons.
+- Default secret redaction for common token, key, JWT, bearer and assignment patterns; `--no-redact` opt-out.
+- CI workflow, Dockerfile and Docker-based GitHub Action.
+- Documentation: README, telemetry spec, detection authoring guide, coverage report and threat model.
+
+### Known limitations
+
+- Alpha software; heuristic detections produce false positives and false negatives.
+- No live OTLP collector or streaming engine.
+- Sequence rules and combined negated-regex conditions are skipped by converters rather than approximated.
+- Sigma export uses custom canonical dotted field names; SIEM field extraction/mapping is deployment-specific.
+
+[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.1.0

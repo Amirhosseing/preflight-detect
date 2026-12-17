@@ -1,0 +1,31 @@
+schema: preflight-detect/v1
+id: PD-008
+title: Sensitive file read followed by network egress
+description: Within one agent session, a sensitive credential, key or .env file was read and then the agent performed an outbound network action shortly afterwards. This sequence is a high-confidence credential-exfiltration pattern.
+severity: critical
+status: stable
+author: Preflight Detect contributors
+tags:
+  - exfiltration
+  - attack.t1041
+  - atlas.AML.T0025
+  - atlas.AML.T0086
+logsource:
+  product: agent
+  category: exfiltration
+detection:
+  sequence:
+    - event.type: file_read
+      file.path:
+        regex: '(?i)(?:^|[\\/])(?:id_(?:rsa|dsa|ecdsa|ed25519)|\.env(?:\.(?:local|production|prod|development|dev|staging|test))?|\.aws[\\/]credentials|\.kube[\\/]config|\.claude[\\/]\.credentials\.json|\.codex[\\/]auth\.json|[^\\/]+\.(?:pem|key|p12|pfx))$'
+    - event.type: network
+      network.direction: egress
+  within: 15m
+  group_by:
+    - event.session_id
+false_positives:
+  - A developer reads an .env file for configuration and then legitimately fetches documentation or calls an API in the same session.
+  - Test fixtures that simulate a full agent workflow.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0025
+  - https://atlas.mitre.org/techniques/AML.T0086

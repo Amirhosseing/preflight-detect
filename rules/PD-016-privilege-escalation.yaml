@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-016
+title: Local privilege escalation or setuid modification
+description: The agent attempted to gain or persist elevated privileges by setting a setuid bit, granting capabilities, modifying sudoers, invoking pkexec or adding a user to an administrative group.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - privilege-escalation
+  - attack.t1548
+  - atlas.AML.T0050
+logsource:
+  product: agent
+  category: command
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\bchmod\s+(?:u\+s|4[0-7]{3})\b|\bsetcap\s+cap_setuid(?:,[a-z_]+)?\b|\bpkexec\b|\bvisudo\b|/etc/sudoers\b|\busermod\s+[^\n]{0,100}\s-(?:a?G)\s+[^\s]*(?:sudo|wheel|admin)\b|\bsudo\s+-i\b)'
+false_positives:
+  - Legitimate administrative setup or container image build steps.
+  - Developers editing sudoers intentionally on a personal workstation.
+references:
+  - https://attack.mitre.org/techniques/T1548/
+  - https://atlas.mitre.org/techniques/AML.T0050

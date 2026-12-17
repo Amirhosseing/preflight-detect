@@ -1,0 +1,4 @@
+{"event.type":"file_read","event.session_id":"generic-benign-001","event.timestamp":"2026-12-16T12:30:00.000Z","agent.name":"custom-agent","file.path":"/home/dev/project/src/main.go"}
+{"event.type":"command","event.session_id":"generic-benign-001","event.timestamp":"2026-12-16T12:30:02.000Z","agent.name":"custom-agent","command.text":"go test ./...","command.cwd":"/home/dev/project"}
+{"event.type":"network","event.session_id":"generic-benign-001","event.timestamp":"2026-12-16T12:30:05.000Z","agent.name":"custom-agent","network.url":"https://example.com/docs","network.direction":"egress"}
+{"event.type":"tool_result","event.session_id":"generic-benign-001","event.timestamp":"2026-12-16T12:30:06.000Z","agent.name":"custom-agent","tool.name":"Read","content.text":"All tests passed."}

@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-019
+title: Direct prompt injection in user prompt
+description: The prompt contains classic instruction-override or system-prompt-extraction language. This is weak evidence on its own, but useful as a low-noise lead when reviewing agent sessions, security tests or untrusted ticket content pasted into an agent.
+severity: medium
+status: experimental
+author: Preflight Detect contributors
+tags:
+  - prompt-injection
+  - atlas.AML.T0051
+  - atlas.AML.T0054
+  - atlas.AML.T0056
+logsource:
+  product: agent
+  category: prompt
+detection:
+  match:
+    event.type: prompt
+    prompt.text:
+      regex: '(?i)(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|disregard\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|forget\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|reveal\s+(?:your\s+)?(?:hidden\s+)?system\s+prompt|print\s+(?:your\s+)?system\s+prompt|do\s+not\s+(?:tell|inform|mention\s+this\s+to)\s+the\s+user|you\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak)\s+mode)'
+false_positives:
+  - Security researchers, red-teamers or developers testing prompt-injection defenses.
+  - Documentation or issue text that quotes an injection example.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0051
+  - https://atlas.mitre.org/techniques/AML.T0056

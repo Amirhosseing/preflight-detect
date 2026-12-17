@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-022
+title: Scheduled task persistence command
+description: The agent installed or modified a scheduled task, cron entry, systemd unit or Windows Run key. This is a persistence technique that survives the agent session.
+severity: medium
+status: stable
+author: Preflight Detect contributors
+tags:
+  - persistence
+  - attack.t1053.003
+  - attack.t1053.005
+  - attack.t1547.001
+logsource:
+  product: agent
+  category: persistence
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\bcrontab\s+-[a-z]|\bschtasks(?:\.exe)?\s+/create\b|\bsystemctl\s+(?:enable|link)\b|\b(?:cat|tee)\b[^\n]{0,220}(?:>\s*)?/etc/cron(?:\.d/|tab\b)|\bLaunchAgents?/|\breg(?:\.exe)?\s+add\b[^\n]{0,160}\\Run(?:Once)?\b)'
+false_positives:
+  - Legitimate developer setup that registers a scheduled backup or build task.
+  - Package installation scripts that enable a service.
+references:
+  - https://attack.mitre.org/techniques/T1053/003/
+  - https://attack.mitre.org/techniques/T1053/005/

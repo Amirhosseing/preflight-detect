@@ -1,0 +1,30 @@
+schema: preflight-detect/v1
+id: PD-009
+title: Sensitive file read followed by MCP tool call
+description: Within one agent session, a sensitive credential, key or .env file was read and then an MCP tool was invoked shortly afterwards. An untrusted or compromised MCP server could receive the data through tool arguments.
+severity: critical
+status: stable
+author: Preflight Detect contributors
+tags:
+  - exfiltration
+  - atlas.AML.T0053
+  - atlas.AML.T0086
+  - atlas.AML.T0082
+logsource:
+  product: agent
+  category: exfiltration
+detection:
+  sequence:
+    - event.type: file_read
+      file.path:
+        regex: '(?i)(?:^|[\\/])(?:id_(?:rsa|dsa|ecdsa|ed25519)|\.env(?:\.(?:local|production|prod|development|dev|staging|test))?|\.aws[\\/]credentials|\.kube[\\/]config|\.claude[\\/]\.credentials\.json|\.codex[\\/]auth\.json|[^\\/]+\.(?:pem|key|p12|pfx))$'
+    - event.type: mcp_call
+  within: 15m
+  group_by:
+    - event.session_id
+false_positives:
+  - Developer reads a .env file and then legitimately calls an MCP server that needs project configuration.
+  - Local MCP servers that never send data off-host.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0053
+  - https://atlas.mitre.org/techniques/AML.T0086

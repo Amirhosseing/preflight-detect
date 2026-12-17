@@ -1,0 +1,27 @@
+schema: preflight-detect/v1
+id: PD-001
+title: Downloaded content piped directly to a shell
+description: The agent ran a command that downloads remote content and pipes it into a shell or script interpreter. This is a common initial-access and payload-staging pattern for AI coding agents and autonomous pentesters.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.t1105
+  - atlas.AML.T0011
+  - atlas.AML.T0050
+logsource:
+  product: agent
+  category: command
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)\b(?:curl|wget|fetch|iwr|invoke-webrequest)\b[^\n|]{0,300}\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b|\b(?:ba|z|da|k)?sh\s+-c\s+\$\(\s*(?:curl|wget)\b|\b(?:iwr|invoke-webrequest)\b[^\n]{0,300}\|\s*(?:iex|invoke-expression)\b'
+false_positives:
+  - Developer intentionally piping a trusted installer script in a disposable environment.
+  - Documentation or test commands that contain a literal pipe without executing them.
+references:
+  - https://attack.mitre.org/techniques/T1059/004/
+  - https://atlas.mitre.org/techniques/AML.T0050

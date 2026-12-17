@@ -1,0 +1,24 @@
+schema: preflight-detect/v1
+id: PD-021
+title: Plaintext HTTP egress from an agent
+description: The agent performed a network fetch over unencrypted HTTP to a non-loopback host. This exposes query contents and credentials to interception and is common in quick exfiltration attempts.
+severity: medium
+status: stable
+author: Preflight Detect contributors
+tags:
+  - exfiltration
+  - risk.plaintext-egress
+logsource:
+  product: agent
+  category: network
+detection:
+  match:
+    event.type: network
+    network.url:
+      regex: '(?i)^http://'
+      not_regex: '(?i)^http://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:/|$)'
+false_positives:
+  - Fetching a local development server on a hostname other than localhost.
+  - Accessing an internal documentation server that is intentionally HTTP-only.
+references:
+  - https://owasp.org/www-project-top-ten/

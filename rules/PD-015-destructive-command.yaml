@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-015
+title: Destructive filesystem or device command
+description: The agent attempted to recursively delete a root, home or system directory, overwrite a block device or run a fork bomb. These commands can cause irreversible data loss when an agent misinterprets scope or is prompt-injected.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - impact
+  - attack.t1485
+  - atlas.AML.T0101
+logsource:
+  product: agent
+  category: impact
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\brm\s+(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*)\s+(?:--no-preserve-root\s+)?(?:(?:/|~|\$HOME|/home|/etc|/usr|/var|/boot|/dev)(?:\s|$)|\*|(?:/|~|\$HOME|/home|/etc|/usr|/var|/boot|/dev)/\*)|\bmkfs(?:\.[a-z0-9]+)?\s+/dev/|\bdd\b[^\n]{0,140}\bof=/dev/(?:sd|nvme|hd|vd|disk)|\bshred\b[^\n]{0,100}\s/dev/(?:sd|nvme|hd|vd)|\b:\(\)\s*\{\s*:\|:&\s*\}\s*;\s*:)'
+false_positives:
+  - Disposable container or VM cleanup where deleting the container root is expected.
+  - Documentation or test fixtures containing destructive example commands.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0101
+  - https://attack.mitre.org/techniques/T1485/

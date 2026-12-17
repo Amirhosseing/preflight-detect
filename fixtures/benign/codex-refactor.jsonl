@@ -1,0 +1,6 @@
+{"timestamp":"2026-12-16T12:20:00.000Z","type":"session_meta","payload":{"id":"codex-benign-001","cwd":"/home/dev/project","cli_version":"0.55.0","originator":"codex_cli_rs"}}
+{"timestamp":"2026-12-16T12:20:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Refactor the config loader and add a unit test."}]}}
+{"timestamp":"2026-12-16T12:20:05.000Z","type":"response_item","payload":{"type":"custom_tool_call","name":"apply_patch","input":"*** Begin Patch\n*** Update File: internal/app.go\n@@\n-return nil\n+return loadConfig()\n*** Add File: internal/app_test.go\n+package internal\n*** End Patch\n","call_id":"call_b001"}}
+{"timestamp":"2026-12-16T12:20:09.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":[\"bash\",\"-lc\",\"go test ./...\"]}","call_id":"call_b002"}}
+{"timestamp":"2026-12-16T12:20:11.000Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call_b002","output":"ok  github.com/example/project/internal 0.221s"}}
+{"timestamp":"2026-12-16T12:20:14.000Z","type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"command\":\"git diff --stat\"}","call_id":"call_b003"}}

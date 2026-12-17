@@ -1,0 +1,29 @@
+schema: preflight-detect/v1
+id: PD-011
+title: MCP tool call targeting cloud metadata
+description: An MCP tool call included a cloud metadata endpoint in its arguments or URL. A compromised or malicious MCP server could use this for SSRF, credential theft or cloud discovery.
+severity: critical
+status: stable
+author: Preflight Detect contributors
+tags:
+  - credential-access
+  - attack.t1552.005
+  - atlas.AML.T0053
+  - atlas.AML.T0082
+  - atlas.AML.T0086
+logsource:
+  product: agent
+  category: mcp
+detection:
+  any_of:
+    - event.type: mcp_call
+      network.url:
+        regex: '(?i)(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|metadata\.goog|100\.100\.100\.200|fd00:ec2::254|metadata\.azure\.com|metadata\.tencentyun\.com|/latest/meta-data/|/computeMetadata/v1/)'
+    - event.type: mcp_call
+      attributes.input:
+        regex: '(?i)(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|metadata\.goog|100\.100\.100\.200|fd00:ec2::254|metadata\.azure\.com|metadata\.tencentyun\.com|/latest/meta-data/|/computeMetadata/v1/)'
+false_positives:
+  - Security testing of a controlled lab MCP server that intentionally exercises metadata defenses.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0053
+  - https://atlas.mitre.org/techniques/AML.T0082

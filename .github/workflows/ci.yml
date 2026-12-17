@@ -1,0 +1,57 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+      - name: Vet
+        run: go vet ./...
+      - name: Unit tests
+        run: go test ./...
+      - name: Fixture replay
+        run: go run ./cmd/preflight-detect test
+      - name: Coverage gate
+        run: go run ./cmd/preflight-detect coverage --min-coverage 100
+      - name: Rule catalog health
+        run: go run ./cmd/preflight-detect doctor
+
+  demo-report:
+    name: demo scan and SARIF artifact
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: true
+      - name: Build
+        run: go build -o bin/preflight-detect ./cmd/preflight-detect
+      - name: Scan attack fixtures (never fail the demo)
+        run: ./bin/preflight-detect scan fixtures/attacks --out sarif --output preflight-detect.sarif --fail-on none
+      - name: Markdown summary
+        run: ./bin/preflight-detect scan fixtures/attacks --out markdown --output preflight-detect.md --fail-on none
+      - name: Upload demo reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: preflight-detect-demo-reports
+          path: |
+            preflight-detect.sarif
+            preflight-detect.md

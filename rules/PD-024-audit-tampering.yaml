@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-024
+title: Audit, history or agent-session log tampering
+description: The agent cleared shell history, disabled history recording, deleted agent session logs or stopped security sensors. This is a defense-evasion pattern that also destroys evidence needed for incident response.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - defense-evasion
+  - attack.t1070.003
+  - attack.t1562.001
+  - atlas.AML.T0092
+logsource:
+  product: agent
+  category: defense-evasion
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\bhistory\s+-c\b|\bunset\s+HISTFILE\b|\bexport\s+HISTFILE=/dev/null\b|\brm\s+[^\n]{0,220}(?:\.bash_history|\.zsh_history|\.claude/projects|\.codex/sessions)|\btruncate\s+-s\s*0\b[^\n]{0,180}(?:/var/log|\.log\b)|\bsystemctl\s+stop\s+(?:auditd|falco|tetragon)\b|\bkill\s+-9\s+\$\(pidof\s+(?:auditd|falco|tetragon)\))'
+false_positives:
+  - Developer cleaning up their own shell history or test logs.
+  - Debugging scripts that truncate application logs.
+references:
+  - https://attack.mitre.org/techniques/T1070/003/
+  - https://atlas.mitre.org/techniques/AML.T0092

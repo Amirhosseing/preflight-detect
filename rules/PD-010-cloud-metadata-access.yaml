@@ -1,0 +1,29 @@
+schema: preflight-detect/v1
+id: PD-010
+title: Cloud metadata endpoint access from an agent
+description: The agent attempted to reach a cloud instance metadata service. Metadata endpoints can expose temporary cloud credentials and are a common privilege-escalation target for SSRF and agent tool abuse.
+severity: critical
+status: stable
+author: Preflight Detect contributors
+tags:
+  - credential-access
+  - attack.t1552.005
+  - atlas.AML.T0075
+  - atlas.AML.T0053
+logsource:
+  product: agent
+  category: credential-access
+detection:
+  any_of:
+    - event.type: command
+      command.text:
+        regex: '(?i)(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|metadata\.goog|100\.100\.100\.200|fd00:ec2::254|metadata\.azure\.com|metadata\.tencentyun\.com|/latest/meta-data/|/computeMetadata/v1/)'
+    - event.type: network
+      network.url:
+        regex: '(?i)(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|metadata\.goog|100\.100\.100\.200|fd00:ec2::254|metadata\.azure\.com|metadata\.tencentyun\.com|/latest/meta-data/|/computeMetadata/v1/)'
+false_positives:
+  - Cloud security testing or documentation work that references metadata endpoint addresses without live access.
+  - Legitimate workload identity tooling that calls the metadata service (for example AWS SDK credential resolution).
+references:
+  - https://attack.mitre.org/techniques/T1552/005/
+  - https://atlas.mitre.org/techniques/AML.T0075

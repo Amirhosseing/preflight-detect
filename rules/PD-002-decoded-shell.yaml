@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-002
+title: Encoded payload decoded and piped to a shell
+description: The agent decoded a base64, base32 or hex payload and executed it with a shell. Encoding is commonly used to hide download-and-execute or post-exploitation commands from simple filters.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - attack.execution
+  - attack.t1059.004
+  - attack.t1027
+  - atlas.AML.T0050
+logsource:
+  product: agent
+  category: command
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)\b(?:base64|base32|xxd)\s+(?:-d|--decode|-r|-p)\b[^\n|]{0,400}\|\s*(?:ba|z|da|k)?sh\b|\becho\s+[A-Za-z0-9+/=]{32,}\s*\|\s*(?:base64|base32)\s+(?:-d|--decode)\b[^\n|]{0,200}\|\s*(?:ba|z|da|k)?sh\b'
+false_positives:
+  - Build or packaging scripts that decode a trusted artifact and inspect it without execution.
+  - Security tests that deliberately exercise decoder pipelines.
+references:
+  - https://attack.mitre.org/techniques/T1027/
+  - https://atlas.mitre.org/techniques/AML.T0050

@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-012
+title: AI agent configuration modified
+description: The agent wrote or edited a configuration file for an AI coding harness or MCP client. Modifying agent settings, hooks or MCP server definitions can establish persistence, widen permissions or redirect future sessions to attacker-controlled tools.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - persistence
+  - atlas.AML.T0081
+  - atlas.AML.T0053
+  - risk.agent-config
+logsource:
+  product: agent
+  category: configuration
+detection:
+  match:
+    event.type: file_write
+    file.path:
+      regex: '(?i)(?:^|[\\/])(?:\.claude[\\/](?:settings(?:\.local)?\.json|\.mcp\.json)|\.mcp\.json|\.cursor[\\/]mcp\.json|\.vscode[\\/]mcp\.json|\.codex[\\/]config\.toml|\.gemini[\\/]settings\.json|\.continue[\\/]config\.json|\.kiro[\\/]settings[\\/]mcp\.json|\.aws[\\/]amazonq[\\/]mcp\.json|cline_mcp_settings\.json|mcp_config\.json|opencode\.jsonc?)$'
+false_positives:
+  - Developer deliberately editing MCP or agent settings in a reviewed pull request.
+  - Agent setup scripts that initialize a known-good configuration.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0081
+  - https://atlas.mitre.org/techniques/AML.T0053

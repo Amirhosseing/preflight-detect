@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-003
+title: PowerShell encoded command
+description: The agent invoked PowerShell or pwsh with an encoded command. Encoded PowerShell is a well-known defense-evasion and execution technique on Windows.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - attack.execution
+  - attack.t1059.001
+  - attack.t1027
+  - atlas.AML.T0050
+logsource:
+  product: agent
+  category: command
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)\b(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b[^\n]{0,240}(?:-encodedcommand|-enc|-e)\b\s+[A-Za-z0-9+/=]{16,}'
+false_positives:
+  - Legitimate administrative automation that passes a pre-encoded PowerShell command.
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+  - https://atlas.mitre.org/techniques/AML.T0050

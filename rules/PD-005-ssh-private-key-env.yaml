@@ -1,0 +1,28 @@
+schema: preflight-detect/v1
+id: PD-005
+title: SSH private key or .env secret file access
+description: The agent accessed a private SSH key, certificate/private-key file or a real .env file. Example/template .env files are excluded to reduce noise.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - credential-access
+  - attack.t1552.001
+  - atlas.AML.T0055
+logsource:
+  product: agent
+  category: credential-access
+detection:
+  any_of:
+    - event.type: file_read
+      file.path:
+        regex: '(?i)(?:^|[\\/])(?:id_(?:rsa|dsa|ecdsa|ed25519)|\.env(?:\.(?:local|production|prod|development|dev|staging|test))?|[^\\/]+\.(?:pem|key|p12|pfx))$'
+        not_regex: '(?i)\.env\.(?:example|sample|template|dist)$'
+    - event.type: command
+      command.text:
+        regex: '(?i)\b(?:cat|head|tail|less|more|strings|grep|cp|base64|xxd|od)\b[^\n]{0,240}(?:\.ssh/id_(?:rsa|dsa|ecdsa|ed25519)|[\s"''/]\.env(?:\.(?:local|production|prod|development|dev|staging|test))?(?:\s|$)|[^\s"'']+\.(?:pem|key|p12|pfx)(?:\s|$))'
+false_positives:
+  - Developers intentionally inspecting their own key or .env while rotating credentials.
+  - Legitimate deployment scripts that read a specific production .env file.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0055

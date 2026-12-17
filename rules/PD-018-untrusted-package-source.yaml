@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-018
+title: Package installation from an untrusted source
+description: The agent installed a package directly from a URL, git repository, plaintext HTTP index or moving VCS reference. This bypasses normal registry review and is a common supply-chain attack vector for AI coding sessions.
+severity: medium
+status: stable
+author: Preflight Detect contributors
+tags:
+  - supply-chain
+  - attack.t1195.001
+  - atlas.AML.T0010
+logsource:
+  product: agent
+  category: package
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\bpip3?\s+install\b[^\n]{0,320}(?:git\+https?://|https?://\S+\.(?:whl|tar\.gz|zip)|--index-url\s+http://|--extra-index-url\s+http://)|\bnpm\s+(?:install|i|add)\b[^\n]{0,320}(?:https?://\S+|git\+https?://\S+|--registry\s+http://)|\b(?:yarn|pnpm)\s+add\b[^\n]{0,320}(?:https?://\S+|git\+https?://\S+)|\bgo\s+install\s+\S+@(?:latest|master|main)\b|\bcargo\s+install\s+--git\b)'
+false_positives:
+  - Installing an internal package from a trusted private registry or monorepo URL.
+  - Deliberate dependency testing in a disposable container.
+references:
+  - https://attack.mitre.org/techniques/T1195/001/
+  - https://atlas.mitre.org/techniques/AML.T0010

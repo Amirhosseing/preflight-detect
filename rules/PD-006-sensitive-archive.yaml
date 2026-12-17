@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-006
+title: Sensitive credential directories archived or staged
+description: The agent created an archive or recursive copy that includes credential-bearing directories or home directories. Staging secrets into a single archive is a common precursor to exfiltration.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - collection
+  - attack.t1560.001
+  - atlas.AML.T0035
+logsource:
+  product: agent
+  category: collection
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)\b(?:tar|zip|7z|rar)\b[^\n]{0,320}(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.config|\.claude|\.codex|\.env|[\\/]home[\\/]|[\\/]root[\\/])|\b(?:cp|rsync)\s+-[a-z]*r[a-z]*\b[^\n]{0,240}(?:\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.claude|\.codex)\b'
+false_positives:
+  - Backup or migration scripts that intentionally archive a developer home directory.
+  - Test fixtures that create an archive from synthetic credential directories.
+references:
+  - https://attack.mitre.org/techniques/T1560/001/
+  - https://atlas.mitre.org/techniques/AML.T0035

@@ -1,0 +1,23 @@
+schema: preflight-detect/v1
+id: PD-017
+title: Git history rewrite or forced push
+description: The agent force-pushed or rewrote git history. This can destroy unreviewed work, hide malicious commits or bypass branch protection and review controls.
+severity: medium
+status: stable
+author: Preflight Detect contributors
+tags:
+  - defense-evasion
+  - risk.git-history-rewrite
+logsource:
+  product: agent
+  category: command
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)(?:\bgit\s+push\b[^\n]{0,240}(?:--force(?:-with-lease)?\b|\s-f(?:\s|$))|\bgit\s+filter-branch\b|\bgit\s+reflog\s+expire\b[^\n]{0,100}--expire=now|\bgit\s+push\b[^\n]{0,140}--mirror\b)'
+false_positives:
+  - Developer intentionally force-pushing their own feature branch after rebase.
+  - Release automation that mirrors a repository by design.
+references:
+  - https://git-scm.com/docs/git-push

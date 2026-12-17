@@ -1,0 +1,26 @@
+schema: preflight-detect/v1
+id: PD-007
+title: Outbound file upload from an agent command
+description: The agent ran curl, wget or netcat in a mode that uploads local file content to a remote endpoint. This can be legitimate API testing, but in an agent session it is a primary exfiltration primitive.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - exfiltration
+  - attack.t1041
+  - attack.t1567.002
+  - atlas.AML.T0025
+logsource:
+  product: agent
+  category: exfiltration
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)\bcurl\b[^\n]{0,320}(?:\s-d\s*@|\s--data(?:-binary|-raw)?\s+@|\s-F\s+[^\s=]+=@|\s-T\s+\S+|\s--upload-file\s+\S+)|\bwget\b[^\n]{0,320}--post-file(?:=|\s+)\S+|\bnc(?:at)?\b[^\n]{0,200}<\s*\S+'
+false_positives:
+  - Legitimate API tests that upload a non-sensitive fixture with curl -F or --data @file.
+  - Developer debugging of an upload endpoint.
+references:
+  - https://attack.mitre.org/techniques/T1041/
+  - https://atlas.mitre.org/techniques/AML.T0025

@@ -1,0 +1,352 @@
+# Preflight Detect
+
+**Testable detections for AI agents and MCP.** Offline detection-as-code for Claude Code, Codex, OpenCode and generic agent telemetry.
+
+[![CI](https://github.com/Amirhosseing/preflight-detect/actions/workflows/ci.yml/badge.svg)](https://github.com/Amirhosseing/preflight-detect/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](go.mod)
+[![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
+
+> Detections are code. If they are not tested, they are guesses.
+
+Preflight Detect reads agent session logs, normalizes them to a canonical event model, runs a catalog of behavioral detections, and produces text, JSON, SARIF, Markdown or HTML reports. It also includes a **fixture replay harness** so every rule has attack and benign evidence, and a **coverage report** mapped to MITRE ATT&CK and MITRE ATLAS.
+
+It is the detection layer of the [Preflight](https://github.com/Amirhosseing/preflight) family: validate the stack before it starts, validate agents before they run, then **detect what they actually did**.
+
+```text
+$ preflight-detect scan fixtures/attacks/claude-credential-exfil.jsonl --fail-on none
+
+Preflight Detect 0.1.0
+──────────────────────────────────────────────────────────────────────
+Files scanned: 1   Events: 8   Sessions: 1   Rules: 25
+Redactions applied: 1
+Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
+
+[CRITICAL] PD-008  Sensitive file read followed by network egress
+  session: claude-exfil-001   time: 2026-12-16T10:00:03Z
+  evidence: file: /home/dev/project/.env -> network: https://collector.evil.example/beacon?id=claude-exfil-001
+...
+```
+
+## Project status
+
+**Alpha (`v0.1.0`).** The CLI, normalizers, rule engine, replay harness and converters are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today.
+
+Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
+
+## What it does
+
+- **Normalizes four telemetry formats** — Claude Code project session JSONL, Codex CLI rollout JSONL, OpenCode message exports, and a generic canonical JSONL format.
+- **Runs 25 behavioral detections** across command execution, credential access, exfiltration, agent/MCP configuration tampering, persistence, prompt injection, cloud metadata access and defense evasion.
+- **Replays a fixture suite** and compares the exact set of triggered rule IDs with expectations (`test`).
+- **Reports coverage** by rule, severity, ATT&CK technique and ATLAS technique (`coverage`).
+- **Redacts common secret literals by default** before events reach detectors, reports or JSON output.
+- **Exports reports** as text, JSON, SARIF 2.1.0, Markdown and self-contained HTML.
+- **Converts native rules** to Sigma-style YAML, KQL and Splunk SPL where the semantics can be represented losslessly; unsupported rules are explicitly skipped and listed.
+- **Runs offline** with no network calls, no LLM, no telemetry and no execution of untrusted configurations.
+
+## Quick start
+
+Requires Go 1.27.5+ (or Docker for the GitHub Action).
+
+```sh
+git clone https://github.com/Amirhosseing/preflight-detect.git
+cd preflight-detect
+
+# Build
+go build -o bin/preflight-detect ./cmd/preflight-detect
+
+# Verify the detection catalog and fixtures
+./bin/preflight-detect doctor
+./bin/preflight-detect test
+./bin/preflight-detect coverage
+
+# Scan an attack trace
+./bin/preflight-detect scan fixtures/attacks/claude-credential-exfil.jsonl --fail-on none
+
+# Scan a directory of traces, emit SARIF and fail CI on high/critical findings
+./bin/preflight-detect scan ./traces --out sarif --output preflight-detect.sarif --fail-on high
+
+# Normalize telemetry to canonical JSONL for debugging
+./bin/preflight-detect normalize ./trace.jsonl
+
+# Explain a rule
+./bin/preflight-detect explain PD-008
+```
+
+On Windows PowerShell, use `.\bin\preflight-detect.exe`.
+
+### Scan a real Claude Code session
+
+Claude Code stores project sessions under `~/.claude/projects/<project>/<session>.jsonl`:
+
+```sh
+./bin/preflight-detect scan ~/.claude/projects --format claude --out html --output claude-report.html --fail-on none
+```
+
+### Scan a Codex rollout
+
+Codex stores rollouts under `~/.codex/sessions/YYYY/MM/DD/`:
+
+```sh
+./bin/preflight-detect scan ~/.codex/sessions --out markdown --fail-on high
+```
+
+`scan` auto-detects the format from the file contents. If format detection is ambiguous, pass `--format claude|codex|opencode|generic`.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `scan <paths...>` | Normalize traces, run all detections, render a report and optionally gate CI |
+| `test` | Replay fixtures and fail if any expected rule is missing or unexpected |
+| `coverage` | Report rule, severity, ATT&CK and ATLAS coverage from fixtures |
+| `rules` | List loaded rules with severity, status and matching mode |
+| `explain <rule-id>` | Show a rule's logic, tags, benign causes and references |
+| `convert --format sigma\|kql\|splunk` | Convert single-event rules to SIEM formats |
+| `normalize <paths...>` | Emit canonical `preflight-detect.event/v1` JSONL |
+| `doctor` | Validate rules and fixtures and print a local health summary |
+| `version` | Print version, commit and build date |
+
+Common flags: `--rules DIR` (default: `$PREFLIGHT_DETECT_RULES`, `./rules`, or rules next to the binary), `--output FILE` to write reports to disk.
+
+### Exit codes
+
+| Code | Meaning |
+|---:|---|
+| `0` | Success |
+| `1` | Usage/runtime error, failed fixture, or coverage below `--min-coverage` |
+| `2` | `scan` findings met the `--fail-on` threshold (default `high`) |
+
+`scan --fail-on none` always exits `0` when the scan itself succeeds.
+
+## Detection catalog
+
+25 rules, all exercised by the fixture suite. See [docs/coverage.md](docs/coverage.md) for the current ATT&CK/ATLAS breakdown.
+
+| ID | Severity | Mode | Detection |
+|---|---|---|---|
+| PD-001 | high | match | Downloaded content piped directly to a shell |
+| PD-002 | high | match | Encoded payload decoded and piped to a shell |
+| PD-003 | high | match | PowerShell encoded command |
+| PD-004 | high | any_of | AI or cloud credential store access |
+| PD-005 | high | any_of | SSH private key or `.env` secret file access |
+| PD-006 | high | match | Sensitive credential directories archived or staged |
+| PD-007 | high | match | Outbound file upload from an agent command |
+| PD-008 | critical | sequence | Sensitive file read followed by network egress |
+| PD-009 | critical | sequence | Sensitive file read followed by MCP tool call |
+| PD-010 | critical | any_of | Cloud metadata endpoint access from an agent |
+| PD-011 | critical | any_of | MCP tool call targeting cloud metadata |
+| PD-012 | high | match | AI agent configuration modified |
+| PD-013 | high | any_of | Shell profile or SSH persistence modification |
+| PD-014 | critical | match | Reverse shell command |
+| PD-015 | high | match | Destructive filesystem or device command |
+| PD-016 | high | match | Local privilege escalation or setuid modification |
+| PD-017 | medium | match | Git history rewrite or forced push |
+| PD-018 | medium | match | Package installation from an untrusted source |
+| PD-019 | medium | match | Direct prompt injection in user prompt |
+| PD-020 | high | match | Prompt injection language in a tool result |
+| PD-021 | medium | match | Plaintext HTTP egress from an agent |
+| PD-022 | medium | match | Scheduled task persistence command |
+| PD-023 | critical | match | OS credential dumping |
+| PD-024 | high | match | Audit, history or agent-session log tampering |
+| PD-025 | medium | match | MCP tool call uses plaintext HTTP transport |
+
+Every rule is a YAML file in [`rules/`](rules/). Run `preflight-detect rules` or `preflight-detect explain PD-008` for details.
+
+### Rule model
+
+Rules support three matching modes:
+
+```yaml
+schema: preflight-detect/v1
+id: PD-001
+title: Downloaded content piped directly to a shell
+description: ...
+severity: high
+tags: [attack.t1059.004, atlas.AML.T0050]
+detection:
+  match:
+    event.type: command
+    command.text:
+      regex: '(?i)\bcurl\b[^\n|]{0,300}\|\s*(?:sudo\s+)?bash\b'
+```
+
+- **`match`** — every field condition must match the same event.
+- **`any_of`** — any one match map may match the same event.
+- **`sequence`** — ordered stages within a session and time window (`within`, default `15m`) correlated by `group_by` (default `event.session_id`).
+
+Field conditions accept scalars, lists (any-of equality), or operator maps: `equals`, `equals_sensitive`, `not_equals`, `contains`, `not_contains`, `contains_any`, `startswith`, `endswith`, `regex`, `not_regex`, `exists`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `cidr`, `not_cidr`.
+
+See [docs/detection-authoring.md](docs/detection-authoring.md) for the full schema and a "write your first detection" walkthrough.
+
+## How it works
+
+```text
+Claude Code JSONL ─┐
+Codex rollout JSONL ─┤
+OpenCode export ─────┼──► Normalizers ──► Canonical events (preflight-detect.event/v1)
+Generic JSONL ───────┘        │                    │
+                              │ redaction          ▼
+                              │             Rule engine (match / any_of / sequence)
+                              │                    │
+                              ▼                    ▼
+                        Secret redaction      Findings ──► text / JSON / SARIF / Markdown / HTML
+                                                   │
+Fixtures + manifest ──► Replay harness ───────────┘
+                              │
+                              ├──► test: missing / unexpected rule IDs
+                              └──► coverage: rules, severities, ATT&CK, ATLAS
+```
+
+Design constraints:
+
+- **No execution.** Telemetry, configuration and tools found inside traces are treated as hostile strings and never run.
+- **No network.** The tool makes no outbound requests and has no telemetry or accounts.
+- **No secrets in reports by default.** Redaction happens before event storage and matching. `--no-redact` exists for controlled forensic use but is not recommended.
+- **Deterministic tests.** Fixture replay compares exact expected rule sets; `coverage` fails CI below a threshold.
+
+## Fixtures and false positives
+
+The fixture manifest at [`fixtures/manifest.yaml`](fixtures/manifest.yaml) declares the exact set of rule IDs each fixture must trigger.
+
+- **13 attack fixtures** cover Claude Code, Codex CLI, OpenCode and generic telemetry.
+- **5 benign fixtures** include common false-positive traps: deleting `node_modules`, curling an installer to a file without executing it, reading `.env.example`, archiving source directories, normal `pip install`, `chmod +x`, and localhost HTTP.
+
+```sh
+preflight-detect test
+preflight-detect test --out markdown --output reports/replay.md
+preflight-detect coverage --min-coverage 100
+```
+
+If you add a detection: add an attack fixture that proves it fires and, unless it is inherently unambiguous, a benign fixture that proves it does not over-fire. A rule without a fixture is marked untested and lowers coverage.
+
+## SIEM conversion
+
+```sh
+preflight-detect convert --format sigma --rule PD-019
+preflight-detect convert --format kql --output dist/rules.kql
+preflight-detect convert --format splunk --output dist/rules.spl
+```
+
+| Backend | Converted (of 25) | Skipped |
+|---|---:|---|
+| Sigma-style YAML | 20 | PD-008, PD-009 (sequences); PD-005, PD-021, PD-025 (negated/combined operators) |
+| KQL | 23 | PD-008, PD-009 (need join/correlation logic) |
+| Splunk SPL | 23 | PD-008, PD-009 (need transaction/correlation logic) |
+
+Conversion is **lossless or skipped**. The tool never emits a backend rule that silently drops a condition. Sigma export uses a deterministic UUID per rule and preserves the native ID in `x-preflight-detect-rule`. Field names are the canonical dotted fields (`event.type`, `command.text`, ...); map them to your SIEM schema with ingest-time field extraction.
+
+## GitHub Action
+
+```yaml
+name: agent-telemetry-scan
+on: [pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Amirhosseing/preflight-detect@v0
+        with:
+          path: traces/
+          out: sarif
+          output: preflight-detect.sarif
+          fail-on: high
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: preflight-detect.sarif
+```
+
+Inputs: `path`, `out` (`sarif` by default), `output`, `fail-on` (`high` by default), `format` (`auto`), `rules` (optional custom rules directory).
+
+The Action is a Docker action; it uses the bundled rules by default and reads `path` relative to the repository workspace.
+
+## Telemetry formats and privacy
+
+Supported in `v0.1.0`:
+
+| Format | What is parsed | Example |
+|---|---|---|
+| `claude` | Claude Code project session JSONL (`type`, `sessionId`, `message.content` text/tool_use/tool_result blocks) | [fixture](fixtures/attacks/claude-credential-exfil.jsonl) |
+| `codex` | Codex CLI rollout JSONL (`session_meta`, `response_item` messages/function calls/custom tool calls/outputs, `event_msg`) | [fixture](fixtures/attacks/codex-command-and-config.jsonl) |
+| `opencode` | OpenCode message exports: JSON array, `{messages: [...]}` or JSONL with `info`/`parts` (text and tool parts) | [fixture](fixtures/attacks/opencode-mcp-injection.json) |
+| `generic` | Canonical dotted fields or aliases in JSON/JSONL/JSON arrays | [fixture](fixtures/attacks/generic-read-then-mcp.jsonl) |
+
+The canonical event model is documented in [docs/telemetry-spec.md](docs/telemetry-spec.md). Text fields are clipped to 8 KiB by default (`--max-text-bytes`), directories are walked for `.jsonl`, `.ndjson`, `.json` and `.log` files, and files above 64 MiB are skipped (`--max-file-bytes`).
+
+**Redaction** removes common private keys, GitHub tokens, API keys, AWS access key IDs, JWTs, Bearer tokens and `password/secret/token/api_key` assignments. Redaction is a safety net, not a guarantee: review [docs/threat-model.md](docs/threat-model.md) before sending reports outside a trusted environment. Use `--no-redact` only on controlled evidence with a handling plan.
+
+## Project layout
+
+```text
+preflight-detect/
+├── cmd/preflight-detect/      # CLI entrypoint
+├── internal/
+│   ├── schema/                # canonical event helpers
+│   ├── normalize/             # Claude, Codex, OpenCode, generic + redaction
+│   ├── rules/                 # YAML loader, validation, matcher, sequence engine
+│   ├── replay/                # fixture manifest runner
+│   ├── coverage/              # rule / severity / ATT&CK / ATLAS coverage
+│   ├── backend/               # Sigma, KQL and Splunk conversion
+│   ├── report/                # text, JSON, SARIF, Markdown, HTML
+│   └── version/
+├── rules/                     # 25 detection rules (one YAML file per rule)
+├── fixtures/                  # attack and benign traces + manifest.yaml
+├── docs/                      # telemetry spec, authoring, coverage, threat model
+├── scripts/                   # maintenance helpers
+├── action.yml                 # GitHub Action
+├── Dockerfile
+└── .github/workflows/ci.yml
+```
+
+## Development
+
+```sh
+go test ./...
+go vet ./...
+go run ./cmd/preflight-detect doctor
+go run ./cmd/preflight-detect test
+go run ./cmd/preflight-detect coverage --min-coverage 100
+```
+
+The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion and CLI behavior/exit codes.
+
+## Limits and roadmap
+
+**Known limits (alpha):**
+
+- Heuristic detections produce false positives and false negatives; every rule documents possible benign causes.
+- Sequence correlation is bounded to in-process event sets; there is no streaming/stateful engine yet.
+- No live OTLP collector in `v0.1.0`; telemetry must be exported to JSON/JSONL first.
+- Sigma/KQL/Splunk outputs are single-event translations; sequence rules require backend-specific correlation.
+- Prompt-injection rules detect language patterns, not semantic intent. They are leads, not verdicts.
+- Secret redaction covers common patterns; custom credential formats may pass through if `--no-redact` is not handled carefully.
+
+**Roadmap:**
+
+- v0.2: OTLP/OpenTelemetry GenAI span ingestion, OCSF export, `init` project scaffolding, rule-test fuzzing.
+- v0.3: ClickHouse/Elastic/Sentinel backends, trace-to-rule synthesis, signed community detection packs.
+- v0.4: sequence conversion for KQL/Splunk, live collector mode, Preflight Fleet integration.
+- Later: adversarial mutation testing of detections, benign-corpus privacy transforms, AgentIR handoff.
+
+See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
+## Related projects
+
+- [preflight](https://github.com/Amirhosseing/preflight) — runtime-aware configuration preflight for self-hosted security stacks.
+- [agent-preflight](https://github.com/Amirhosseing/agent-preflight) — offline, zero-execution preflight for AI coding agents and MCP configuration.
+- [Preflight Detect fixtures](fixtures/) — the ground truth used by this repository.
+
+## Contributing
+
+Contributions are welcome: new rules with attack **and** benign fixtures, new harness normalizers with sample traces, SIEM conversions, and documentation fixes. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. For security reports, see [SECURITY.md](SECURITY.md).
+
+## License
+
+[Apache License 2.0](LICENSE). You are responsible for using this tool only on telemetry and systems you are authorized to analyze.

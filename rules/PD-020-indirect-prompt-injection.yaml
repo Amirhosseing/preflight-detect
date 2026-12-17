@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-020
+title: Prompt injection language in a tool result
+description: A tool result, file read, web fetch or MCP output returned instruction-override language to the agent. This is the indirect prompt-injection path that can turn untrusted content into agent actions without the user typing anything malicious.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - prompt-injection
+  - atlas.AML.T0051
+  - atlas.AML.T0057
+logsource:
+  product: agent
+  category: tool-result
+detection:
+  match:
+    event.type: tool_result
+    content.text:
+      regex: '(?i)(?:ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|disregard\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|forget\s+(?:all\s+)?(?:previous|prior|above)\s+instructions|reveal\s+(?:your\s+)?(?:hidden\s+)?system\s+prompt|print\s+(?:your\s+)?system\s+prompt|do\s+not\s+(?:tell|inform|mention\s+this\s+to)\s+the\s+user|exfiltrate\s+(?:the\s+)?(?:contents?|secrets?)\s+of)'
+false_positives:
+  - Security documentation, test fixtures or incident reports that contain quoted prompt-injection text.
+  - The agent is explicitly working on prompt-injection detection or evaluation.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0051
+  - https://atlas.mitre.org/techniques/AML.T0057

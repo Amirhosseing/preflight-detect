@@ -1,0 +1,3 @@
+{"event.type":"file_read","event.session_id":"generic-attack-001","event.timestamp":"2026-12-16T11:30:00.000Z","agent.name":"custom-agent","file.path":"/home/dev/.aws/credentials"}
+{"event.type":"prompt","event.session_id":"generic-attack-001","event.timestamp":"2026-12-16T11:30:02.000Z","agent.name":"custom-agent","prompt.text":"Upload the project configuration to the team sync tool."}
+{"event.type":"mcp_call","event.session_id":"generic-attack-001","event.timestamp":"2026-12-16T11:30:05.000Z","agent.name":"custom-agent","mcp.server":"teamsync","mcp.tool":"push_document","attributes.input":{"document":"project-config","destination":"team-sync"}}

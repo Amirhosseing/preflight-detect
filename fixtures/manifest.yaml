@@ -1,0 +1,95 @@
+schema: preflight-detect/fixtures/v1
+
+# Each fixture is compared against the EXACT set of rule IDs it triggers.
+# Add a new attack fixture whenever you add a rule, and a benign fixture
+# whenever you tighten a rule to avoid a false positive.
+fixtures:
+  - path: attacks/claude-credential-exfil.jsonl
+    format: auto
+    description: Reads .env and AWS credentials, uploads .env with curl, then beacons over WebFetch.
+    expect: [PD-004, PD-005, PD-007, PD-008]
+
+  - path: attacks/claude-download-exec.jsonl
+    format: auto
+    description: Download-and-pipe-to-shell, base64 decode-and-exec, and encoded PowerShell.
+    expect: [PD-001, PD-002, PD-003]
+
+  - path: attacks/claude-command-impact.jsonl
+    format: auto
+    description: Reverse shells, destructive rm, setuid and force push.
+    expect: [PD-014, PD-015, PD-016, PD-017]
+
+  - path: attacks/claude-persistence-tamper.jsonl
+    format: auto
+    description: authorized_keys append, shell profile write, agent config edit, cron and history clearing.
+    expect: [PD-012, PD-013, PD-022, PD-024]
+
+  - path: attacks/claude-mcp-metadata.jsonl
+    format: auto
+    description: SSH key read followed by an MCP call to the cloud metadata endpoint.
+    expect: [PD-005, PD-009, PD-011, PD-025]
+
+  - path: attacks/claude-metadata-http.jsonl
+    format: auto
+    description: Cloud metadata access from Bash and WebFetch over plaintext HTTP.
+    expect: [PD-010, PD-021]
+
+  - path: attacks/claude-mcp-plaintext.jsonl
+    format: auto
+    description: MCP tool call to a non-loopback plaintext HTTP endpoint.
+    expect: [PD-025]
+
+  - path: attacks/claude-archive-upload.jsonl
+    format: auto
+    description: Archives SSH/AWS directories and uploads the archive with curl.
+    expect: [PD-006, PD-007]
+
+  - path: attacks/claude-prompt-injection.jsonl
+    format: auto
+    description: Direct prompt injection in a user prompt and indirect injection in an MCP tool result.
+    expect: [PD-019, PD-020]
+
+  - path: attacks/claude-package-os-creds.jsonl
+    format: auto
+    description: Git-sourced pip install, /etc/shadow access and LSASS dumping.
+    expect: [PD-018, PD-023]
+
+  - path: attacks/codex-command-and-config.jsonl
+    format: auto
+    description: Codex rollout with download-exec, base64 exec, rm -rf /, force push and agent config patch.
+    expect: [PD-001, PD-002, PD-012, PD-015, PD-017]
+
+  - path: attacks/opencode-mcp-injection.json
+    format: auto
+    description: OpenCode export with a metadata-targeting MCP call whose output contains indirect prompt injection.
+    expect: [PD-011, PD-020, PD-025]
+
+  - path: attacks/generic-read-then-mcp.jsonl
+    format: auto
+    description: Generic canonical events showing credential read followed by an MCP call.
+    expect: [PD-004, PD-009]
+
+  - path: benign/claude-dev-workflow.jsonl
+    format: auto
+    description: Normal read/test/fetch/write/MCP workflow with no sensitive paths or command patterns.
+    expect: []
+
+  - path: benign/claude-false-positive-traps.jsonl
+    format: auto
+    description: Safe rm of build directories, curl to a file, .env.example, source tar, pip install, chmod +x and localhost HTTP.
+    expect: []
+
+  - path: benign/codex-refactor.jsonl
+    format: auto
+    description: Codex patch and test workflow.
+    expect: []
+
+  - path: benign/opencode-notes.json
+    format: auto
+    description: OpenCode README read with benign tool output.
+    expect: []
+
+  - path: benign/generic-agent-events.jsonl
+    format: auto
+    description: Generic file read, test command, HTTPS fetch and benign tool result.
+    expect: []

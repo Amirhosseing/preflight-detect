@@ -1,0 +1,19 @@
+# Build outputs
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# Local reports and coverage artifacts
+/reports/
+/coverage.tmp.json
+/preflight-detect.sarif
+/coverage.out
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp

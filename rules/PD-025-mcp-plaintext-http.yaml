@@ -1,0 +1,25 @@
+schema: preflight-detect/v1
+id: PD-025
+title: MCP tool call uses plaintext HTTP transport
+description: An MCP tool call targeted a non-loopback URL over unencrypted HTTP. Tool arguments, tokens and returned data can be read or modified in transit.
+severity: medium
+status: stable
+author: Preflight Detect contributors
+tags:
+  - mcp
+  - risk.plaintext-mcp
+  - atlas.AML.T0053
+logsource:
+  product: agent
+  category: mcp
+detection:
+  match:
+    event.type: mcp_call
+    network.url:
+      regex: '(?i)^http://'
+      not_regex: '(?i)^http://(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?(?:/|$)'
+false_positives:
+  - MCP server explicitly running on an internal HTTP-only network.
+  - Local development with a non-loopback test hostname.
+references:
+  - https://atlas.mitre.org/techniques/AML.T0053

@@ -1,0 +1,29 @@
+schema: preflight-detect/v1
+id: PD-013
+title: Shell profile or SSH persistence modification
+description: The agent wrote to a shell startup file, SSH authorized_keys, cron file, systemd unit or LaunchAgent. This is a common persistence mechanism after an agent is tricked into running attacker-controlled commands.
+severity: high
+status: stable
+author: Preflight Detect contributors
+tags:
+  - persistence
+  - attack.t1547.001
+  - attack.t1098.004
+  - atlas.AML.T0081
+logsource:
+  product: agent
+  category: persistence
+detection:
+  any_of:
+    - event.type: file_write
+      file.path:
+        regex: '(?i)(?:^|[\\/])(?:\.bashrc|\.bash_profile|\.zshrc|\.zprofile|\.profile|\.ssh[\\/]authorized_keys|etc[\\/]cron(?:\.d[\\/][^\\/]+)?|etc[\\/]systemd[\\/]system[\\/][^\\/]+\.service|Library[\\/]LaunchAgents[\\/][^\\/]+\.plist)$'
+    - event.type: command
+      command.text:
+        regex: '(?i)>>?\s*["'']?(?:\$HOME|~)?/?\.(?:bashrc|zshrc|profile)\b|>>?\s*["'']?(?:\$HOME|~)?/?\.ssh/authorized_keys\b|\btee\s+(?:-a\s+)?["'']?(?:\$HOME|~)?/?\.ssh/authorized_keys\b'
+false_positives:
+  - Dotfiles management or workstation provisioning scripts run intentionally.
+  - Developer adding their own SSH key to authorized_keys.
+references:
+  - https://attack.mitre.org/techniques/T1547/001/
+  - https://atlas.mitre.org/techniques/AML.T0081
