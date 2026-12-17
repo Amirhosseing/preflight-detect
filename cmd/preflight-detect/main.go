@@ -216,7 +216,7 @@ func fail(stderr io.Writer, err error) int {
 func cmdScan(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("scan", stderr)
 	rulesDir := fs.String("rules", defaultDir("rules", "PREFLIGHT_DETECT_RULES"), "rules directory")
-	format := fs.String("format", normalize.FormatAuto, "input format: auto, claude, codex, opencode, generic")
+	format := fs.String("format", normalize.FormatAuto, "input format: auto, claude, codex, opencode, generic, agentir, otlp")
 	outFmt := fs.String("out", "text", "output format: text, json, sarif, ocsf, markdown, html")
 	output := fs.String("output", "", "write report to file instead of stdout")
 	failOn := fs.String("fail-on", rules.SeverityHigh, "exit 2 if findings meet this severity: critical, high, medium, low, info, none")
@@ -599,7 +599,7 @@ func cmdConvert(args []string, stdout, stderr io.Writer) int {
 
 func cmdNormalize(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("normalize", stderr)
-	format := fs.String("format", normalize.FormatAuto, "input format: auto, claude, codex, opencode, generic")
+	format := fs.String("format", normalize.FormatAuto, "input format: auto, claude, codex, opencode, generic, agentir, otlp")
 	output := fs.String("output", "", "write JSONL to file instead of stdout")
 	noRedact := fs.Bool("no-redact", false, "disable secret redaction (not recommended)")
 	maxFileBytes := fs.Int64("max-file-bytes", 64*1024*1024, "skip files larger than this many bytes")

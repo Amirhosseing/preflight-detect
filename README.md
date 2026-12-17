@@ -31,13 +31,13 @@ Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
 
 ## Project status
 
-**Alpha (`v0.2.0`).** The CLI, normalizers, rule engine, replay harness and converters are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today.
+**Alpha (`v0.3.0`).** The CLI, normalizers, rule engine, replay harness and converters are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today.
 
 Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
 
 ## What it does
 
-- **Normalizes four telemetry formats** — Claude Code project session JSONL, Codex CLI rollout JSONL, OpenCode message exports, and a generic canonical JSONL format.
+- **Normalizes six telemetry inputs** — Claude Code project session JSONL, Codex CLI rollout JSONL, OpenCode message exports, generic canonical JSONL, **AgentIR report JSON** (`agentir.report/v1` timelines for cross-tool DFIR replay) and **OTLP JSON** trace/log exports (GenAI semantic-convention spans mapped to canonical prompt/model/tool/file/network/MCP events).
 - **Runs 25 behavioral detections** across command execution, credential access, exfiltration, agent/MCP configuration tampering, persistence, prompt injection, cloud metadata access and defense evasion.
 - **Replays a fixture suite** and compares the exact set of triggered rule IDs with expectations (`test`).
 - **Reports coverage** by rule, severity, ATT&CK technique and ATLAS technique (`coverage`).
@@ -94,7 +94,15 @@ Codex stores rollouts under `~/.codex/sessions/YYYY/MM/DD/`:
 ./bin/preflight-detect scan ./traces --out ocsf --output preflight-detect.ocsf.json --fail-on none
 ```
 
-`scan` auto-detects the format from the file contents. If format detection is ambiguous, pass `--format claude|codex|opencode|generic`.
+`scan` auto-detects the format from the file contents. If format detection is ambiguous, pass `--format claude|codex|opencode|generic|agentir|otlp`.
+
+```sh
+# Replay an AgentIR investigation report (agentir analyze --out json) against detections
+./bin/preflight-detect scan case-report.json --format agentir --out ocsf --fail-on none
+
+# Replay exported OpenTelemetry GenAI traces/logs in OTLP JSON
+./bin/preflight-detect scan otlp-traces.json --format otlp --out json --fail-on high
+```
 
 ## Commands
 
@@ -325,7 +333,8 @@ The test suite covers normalizers, matcher operators, sequence windowing and ses
 
 - Heuristic detections produce false positives and false negatives; every rule documents possible benign causes.
 - Sequence correlation is bounded to in-process event sets; there is no streaming/stateful engine yet.
-- No live OTLP collector in `v0.2.0`; telemetry must be exported to JSON/JSONL first.
+- No live OTLP gRPC/HTTP receiver in `v0.3.0`; OTLP ingestion reads OTLP JSON trace/log exports as files.
+- OTLP GenAI mapping is best-effort over common semantic-convention attributes (`gen_ai.*`, `mcp.*`, tool-name heuristics); unknown spans/logs become generic events or carry their original attributes rather than being dropped silently.
 - OCSF export maps findings to Detection Finding (class_uid 2004) events; unmatched fields (rule ID, tags, references, false-positive notes, session/event IDs) are preserved under `unmapped` and `evidences[].data`.
 - Sigma/KQL/Splunk outputs are single-event translations; sequence rules require backend-specific correlation.
 - Prompt-injection rules detect language patterns, not semantic intent. They are leads, not verdicts.
@@ -333,10 +342,9 @@ The test suite covers normalizers, matcher operators, sequence windowing and ses
 
 **Roadmap:**
 
-- v0.3: OTLP/OpenTelemetry GenAI span ingestion, `init` project scaffolding, rule-test fuzzing.
-- v0.3: ClickHouse/Elastic/Sentinel backends, trace-to-rule synthesis, signed community detection packs.
-- v0.4: sequence conversion for KQL/Splunk, live collector mode, Preflight Fleet integration.
-- Later: adversarial mutation testing of detections, benign-corpus privacy transforms, AgentIR handoff.
+- v0.4: live OTLP receiver mode, `init` project scaffolding, rule-test fuzzing.
+- v0.5: ClickHouse/Elastic/Sentinel backends, sequence conversion for KQL/Splunk, live collector mode, Preflight Fleet integration.
+- Later: trace-to-rule synthesis, signed community detection packs, adversarial mutation testing of detections, benign-corpus privacy transforms.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
 

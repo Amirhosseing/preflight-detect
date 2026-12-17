@@ -6,9 +6,17 @@ All notable changes to Preflight Detect are documented here. The format follows 
 
 ### Planned
 
-- OTLP/OpenTelemetry GenAI span ingestion and `init` scaffolding.
+- Live OTLP gRPC/HTTP receiver mode and `init` scaffolding.
 - KQL/Splunk sequence correlation conversion.
 - Additional harness normalizers and real-world benign-corpus contributions.
+
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- **AgentIR integration:** `preflight-detect scan report.json --format agentir` (auto-detected for `agentir.report/v1` JSON) ingests an AgentIR timeline and maps prompt, model_output, command, file_read/write/delete, network, mcp_call, tool_call and tool_result events into the canonical event model so detections can replay DFIR-reconstructed telemetry. CLI integration test proves an AgentIR timeline triggers `PD-008` on `preflight-detect scan`/`normalize`.
+- **OTLP JSON ingestion:** `--format otlp` (auto-detected for `resourceSpans`/`resourceLogs`) parses OTLP trace and log exports. GenAI spans (`gen_ai.operation.name`, `gen_ai.tool.name`, `gen_ai.tool.call.arguments`, model/prompt/completion attributes, `mcp__server__tool` names, span prompt/completion/exception events) become canonical events; log records are mapped via the generic normalizer. CLI test proves OTLP replay triggers `PD-001` and `PD-011`.
+- Unit tests for both normalizers (field mapping, session/agent propagation, warnings for malformed/empty inputs, format auto-detection).
 
 ## [0.2.0] - 2026-12-17
 
@@ -43,6 +51,7 @@ Initial alpha release.
 - Sequence rules and combined negated-regex conditions are skipped by converters rather than approximated.
 - Sigma export uses custom canonical dotted field names; SIEM field extraction/mapping is deployment-specific.
 
-[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.1.0

@@ -14,6 +14,12 @@ func DetectFormat(data []byte, path string) string {
 	if trimmed[0] == '[' || trimmed[0] == '{' {
 		if v, ok := decodeJSONValue(trimmed); ok {
 			if m, ok := v.(map[string]any); ok {
+				if looksOTLPDoc(m) {
+					return FormatOTLP
+				}
+				if looksAgentIRDoc(m) {
+					return FormatAgentIR
+				}
 				if looksOpenCodeDoc(m) {
 					return FormatOpenCode
 				}
@@ -76,6 +82,22 @@ func DetectFormat(data []byte, path string) string {
 	default:
 		return FormatGeneric
 	}
+}
+
+func looksOTLPDoc(m map[string]any) bool {
+	_, hasSpans := m["resourceSpans"]
+	_, hasLogs := m["resourceLogs"]
+	return hasSpans || hasLogs
+}
+
+func looksAgentIRDoc(m map[string]any) bool {
+	schema := asString(m["schema"])
+	if strings.HasPrefix(schema, "agentir.") {
+		return true
+	}
+	_, hasTimeline := m["timeline"].([]any)
+	_, hasSummary := m["summary"]
+	return hasTimeline && hasSummary && schema != "preflight-detect.event/v1"
 }
 
 func looksClaudeLine(m map[string]any) bool {

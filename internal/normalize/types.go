@@ -12,6 +12,8 @@ const (
 	FormatCodex    = "codex"
 	FormatOpenCode = "opencode"
 	FormatGeneric  = "generic"
+	FormatAgentIR  = "agentir"
+	FormatOTLP     = "otlp"
 )
 
 // Options controls normalization, redaction and limits.

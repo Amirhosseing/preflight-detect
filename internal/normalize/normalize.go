@@ -31,8 +31,12 @@ func ParseBytes(data []byte, path string, opt Options) (Document, error) {
 		doc = normalizeOpenCode(data, path, opt)
 	case FormatGeneric:
 		doc = normalizeGeneric(data, path, opt)
+	case FormatAgentIR:
+		doc = normalizeAgentIR(data, path, opt)
+	case FormatOTLP:
+		doc = normalizeOTLP(data, path, opt)
 	default:
-		return Document{}, fmt.Errorf("unknown input format %q (want auto, claude, codex, opencode or generic)", format)
+		return Document{}, fmt.Errorf("unknown input format %q (want auto, claude, codex, opencode, generic, agentir or otlp)", format)
 	}
 	doc.Path = filepath.ToSlash(path)
 	doc.Format = format
