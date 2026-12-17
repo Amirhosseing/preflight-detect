@@ -3,6 +3,7 @@
 **Testable detections for AI agents and MCP.** Offline detection-as-code for Claude Code, Codex, OpenCode and generic agent telemetry.
 
 [![CI](https://github.com/Amirhosseing/preflight-detect/actions/workflows/ci.yml/badge.svg)](https://github.com/Amirhosseing/preflight-detect/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Amirhosseing/preflight-detect)](https://github.com/Amirhosseing/preflight-detect/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](go.mod)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#project-status)
@@ -337,11 +338,20 @@ The test suite covers normalizers, matcher operators, sequence windowing and ses
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
-## Related projects
+## Agent Security Stack
 
-- [preflight](https://github.com/Amirhosseing/preflight) — runtime-aware configuration preflight for self-hosted security stacks.
-- [agent-preflight](https://github.com/Amirhosseing/agent-preflight) — offline, zero-execution preflight for AI coding agents and MCP configuration.
-- [Preflight Detect fixtures](fixtures/) — the ground truth used by this repository.
+Preflight Detect is the **detect** layer of a five-layer open-source stack for securing AI agents and MCP:
+
+| Layer | Project | Purpose |
+|---|---|---|
+| Prevent | [preflight](https://github.com/Amirhosseing/preflight) | Runtime-aware configuration preflight for self-hosted security stacks |
+| Prevent | [agent-preflight](https://github.com/Amirhosseing/agent-preflight) | Offline, zero-execution preflight for AI coding agents and MCP configuration |
+| **Detect** | **[preflight-detect](https://github.com/Amirhosseing/preflight-detect)** | **Testable detections, fixture replay and SIEM conversion for agent/MCP telemetry** |
+| Map identity | [agent-identity-graph](https://github.com/Amirhosseing/agent-identity-graph) | Blast-radius paths from agents to credentials, roles and resources |
+| Respond | [agentir](https://github.com/Amirhosseing/agentir) | Offline DFIR, evidence vault and timeline reconstruction for coding agents |
+| External ASM | [mcpmap](https://github.com/Amirhosseing/mcpmap) | Authorized, passive-first discovery of external MCP, A2A and OAuth endpoints |
+
+Portfolio hub: [@Amirhosseing](https://github.com/Amirhosseing) · Fixture ground truth: [`fixtures/`](fixtures/)
 
 ## Contributing
 
