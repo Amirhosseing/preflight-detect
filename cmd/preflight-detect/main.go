@@ -217,7 +217,7 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("scan", stderr)
 	rulesDir := fs.String("rules", defaultDir("rules", "PREFLIGHT_DETECT_RULES"), "rules directory")
 	format := fs.String("format", normalize.FormatAuto, "input format: auto, claude, codex, opencode, generic")
-	outFmt := fs.String("out", "text", "output format: text, json, sarif, markdown, html")
+	outFmt := fs.String("out", "text", "output format: text, json, sarif, ocsf, markdown, html")
 	output := fs.String("output", "", "write report to file instead of stdout")
 	failOn := fs.String("fail-on", rules.SeverityHigh, "exit 2 if findings meet this severity: critical, high, medium, low, info, none")
 	noRedact := fs.Bool("no-redact", false, "disable secret redaction (not recommended)")
@@ -245,9 +245,9 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 	}
 	outFmtLower := strings.ToLower(*outFmt)
 	switch outFmtLower {
-	case "text", "json", "sarif", "markdown", "md", "html":
+	case "text", "json", "sarif", "ocsf", "markdown", "md", "html":
 	default:
-		return fail(stderr, fmt.Errorf("invalid --out %q (want text, json, sarif, markdown or html)", *outFmt))
+		return fail(stderr, fmt.Errorf("invalid --out %q (want text, json, sarif, ocsf, markdown or html)", *outFmt))
 	}
 
 	rs, err := loadRules(*rulesDir)
@@ -275,6 +275,8 @@ func cmdScan(args []string, stdout, stderr io.Writer) int {
 		content, err = report.RenderScanJSON(scanRep)
 	case "sarif":
 		content, err = report.RenderScanSARIF(rs, scanRep)
+	case "ocsf":
+		content, err = report.RenderScanOCSF(scanRep)
 	case "markdown", "md":
 		content = report.RenderScanMarkdown(scanRep)
 	case "html":

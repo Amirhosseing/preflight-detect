@@ -22,7 +22,7 @@ func runCLI(t *testing.T, args ...string) (int, string, string) {
 
 func TestVersionAndHelp(t *testing.T) {
 	code, out, _ := runCLI(t, "version")
-	if code != 0 || !strings.Contains(out, "0.1.0") {
+	if code != 0 || !strings.Contains(out, "0.2.0") {
 		t.Fatalf("version: code=%d out=%q", code, out)
 	}
 	code, out, _ = runCLI(t, "help")
@@ -107,14 +107,22 @@ func TestScanCommandGateAndFormats(t *testing.T) {
 	if len(rep.Findings) != 0 || rep.Events == 0 {
 		t.Errorf("benign scan report: findings=%d events=%d", len(rep.Findings), rep.Events)
 	}
-	// SARIF and HTML renderers should succeed.
-	for _, format := range []string{"sarif", "html", "markdown"} {
+	// SARIF, OCSF, HTML and Markdown renderers should succeed.
+	for _, format := range []string{"sarif", "ocsf", "html", "markdown"} {
 		code, out, errOut = runCLI(t, "scan", fixture, "--rules", repoPath("rules"), "--out", format, "--fail-on", "none")
 		if code != 0 {
 			t.Errorf("%s scan code=%d stderr=%s", format, code, errOut)
 		}
 		if format == "sarif" && !strings.Contains(out, `"version": "2.1.0"`) {
 			t.Errorf("SARIF output missing version")
+		}
+		if format == "ocsf" {
+			var events []map[string]any
+			if err := json.Unmarshal([]byte(out), &events); err != nil || len(events) == 0 {
+				t.Errorf("OCSF output invalid: err=%v len=%d", err, len(events))
+			} else if events[0]["class_uid"].(float64) != 2004 {
+				t.Errorf("OCSF class_uid = %v, want 2004", events[0]["class_uid"])
+			}
 		}
 		if format == "html" && !strings.Contains(out, "<!doctype html>") {
 			t.Errorf("HTML output missing doctype")

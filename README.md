@@ -10,7 +10,7 @@
 
 > Detections are code. If they are not tested, they are guesses.
 
-Preflight Detect reads agent session logs, normalizes them to a canonical event model, runs a catalog of behavioral detections, and produces text, JSON, SARIF, Markdown or HTML reports. It also includes a **fixture replay harness** so every rule has attack and benign evidence, and a **coverage report** mapped to MITRE ATT&CK and MITRE ATLAS.
+Preflight Detect reads agent session logs, normalizes them to a canonical event model, runs a catalog of behavioral detections, and produces text, JSON, SARIF, OCSF, Markdown or HTML reports. It also includes a **fixture replay harness** so every rule has attack and benign evidence, and a **coverage report** mapped to MITRE ATT&CK and MITRE ATLAS.
 
 It is the detection layer of the [Preflight](https://github.com/Amirhosseing/preflight) family: validate the stack before it starts, validate agents before they run, then **detect what they actually did**.
 
@@ -31,7 +31,7 @@ Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
 
 ## Project status
 
-**Alpha (`v0.1.0`).** The CLI, normalizers, rule engine, replay harness and converters are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today.
+**Alpha (`v0.2.0`).** The CLI, normalizers, rule engine, replay harness and converters are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today.
 
 Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
 
@@ -42,7 +42,7 @@ Read [docs/threat-model.md](docs/threat-model.md) before relying on it for inves
 - **Replays a fixture suite** and compares the exact set of triggered rule IDs with expectations (`test`).
 - **Reports coverage** by rule, severity, ATT&CK technique and ATLAS technique (`coverage`).
 - **Redacts common secret literals by default** before events reach detectors, reports or JSON output.
-- **Exports reports** as text, JSON, SARIF 2.1.0, Markdown and self-contained HTML.
+- **Exports reports** as text, JSON, SARIF 2.1.0, OCSF 1.3 Detection Finding events, Markdown and self-contained HTML.
 - **Converts native rules** to Sigma-style YAML, KQL and Splunk SPL where the semantics can be represented losslessly; unsupported rules are explicitly skipped and listed.
 - **Runs offline** with no network calls, no LLM, no telemetry and no execution of untrusted configurations.
 
@@ -91,6 +91,7 @@ Codex stores rollouts under `~/.codex/sessions/YYYY/MM/DD/`:
 
 ```sh
 ./bin/preflight-detect scan ~/.codex/sessions --out markdown --fail-on high
+./bin/preflight-detect scan ./traces --out ocsf --output preflight-detect.ocsf.json --fail-on none
 ```
 
 `scan` auto-detects the format from the file contents. If format detection is ambiguous, pass `--format claude|codex|opencode|generic`.
@@ -295,7 +296,7 @@ preflight-detect/
 │   ├── replay/                # fixture manifest runner
 │   ├── coverage/              # rule / severity / ATT&CK / ATLAS coverage
 │   ├── backend/               # Sigma, KQL and Splunk conversion
-│   ├── report/                # text, JSON, SARIF, Markdown, HTML
+│   ├── report/                # text, JSON, SARIF, OCSF, Markdown, HTML
 │   └── version/
 ├── rules/                     # 25 detection rules (one YAML file per rule)
 ├── fixtures/                  # attack and benign traces + manifest.yaml
@@ -324,14 +325,15 @@ The test suite covers normalizers, matcher operators, sequence windowing and ses
 
 - Heuristic detections produce false positives and false negatives; every rule documents possible benign causes.
 - Sequence correlation is bounded to in-process event sets; there is no streaming/stateful engine yet.
-- No live OTLP collector in `v0.1.0`; telemetry must be exported to JSON/JSONL first.
+- No live OTLP collector in `v0.2.0`; telemetry must be exported to JSON/JSONL first.
+- OCSF export maps findings to Detection Finding (class_uid 2004) events; unmatched fields (rule ID, tags, references, false-positive notes, session/event IDs) are preserved under `unmapped` and `evidences[].data`.
 - Sigma/KQL/Splunk outputs are single-event translations; sequence rules require backend-specific correlation.
 - Prompt-injection rules detect language patterns, not semantic intent. They are leads, not verdicts.
 - Secret redaction covers common patterns; custom credential formats may pass through if `--no-redact` is not handled carefully.
 
 **Roadmap:**
 
-- v0.2: OTLP/OpenTelemetry GenAI span ingestion, OCSF export, `init` project scaffolding, rule-test fuzzing.
+- v0.3: OTLP/OpenTelemetry GenAI span ingestion, `init` project scaffolding, rule-test fuzzing.
 - v0.3: ClickHouse/Elastic/Sentinel backends, trace-to-rule synthesis, signed community detection packs.
 - v0.4: sequence conversion for KQL/Splunk, live collector mode, Preflight Fleet integration.
 - Later: adversarial mutation testing of detections, benign-corpus privacy transforms, AgentIR handoff.

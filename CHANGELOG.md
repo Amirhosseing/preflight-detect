@@ -6,9 +6,16 @@ All notable changes to Preflight Detect are documented here. The format follows 
 
 ### Planned
 
-- OTLP/OpenTelemetry GenAI span ingestion, OCSF export and `init` scaffolding.
+- OTLP/OpenTelemetry GenAI span ingestion and `init` scaffolding.
 - KQL/Splunk sequence correlation conversion.
 - Additional harness normalizers and real-world benign-corpus contributions.
+
+## [0.2.0] - 2026-12-17
+
+### Added
+
+- `scan --out ocsf` export: OCSF 1.3 Detection Finding (`class_uid` 2004, category 2 Findings, activity Create, `type_uid` 200401) JSON array with severity mapping, finding UID derived deterministically from rule/session/timestamp/evidence, metadata/product version, evidence data (evidence text, session ID, event IDs, matched events) and OCSF `unmapped` fields for rule ID, tags, references and false-positive notes.
+- Report and CLI tests for OCSF output (headers, severity/time mapping, evidence, unmapped fields, determinism, empty findings and scan integration).
 
 ## [0.1.0] - 2026-12-17
 
@@ -36,5 +43,6 @@ Initial alpha release.
 - Sequence rules and combined negated-regex conditions are skipped by converters rather than approximated.
 - Sigma export uses custom canonical dotted field names; SIEM field extraction/mapping is deployment-specific.
 
-[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.1.0
