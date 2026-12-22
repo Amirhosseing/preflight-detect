@@ -4,6 +4,10 @@ All notable changes to Preflight Detect are documented here. The format follows 
 
 ## [Unreleased]
 
+### Changed
+
+- Release workflow now attests every archive and `checksums.txt` with GitHub build provenance (`actions/attest-build-provenance`, keyless OIDC); verify a downloaded archive with `gh attestation verify <archive> --repo Amirhosseing/preflight-detect` (applies to releases tagged after this change).
+
 ### Planned
 
 - KQL/Splunk sequence correlation conversion.
