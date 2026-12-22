@@ -21,10 +21,14 @@ cd preflight-detect
 
 go test ./...
 go vet ./...
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 go run ./cmd/preflight-detect doctor
 go run ./cmd/preflight-detect test
 go run ./cmd/preflight-detect coverage --min-coverage 100
+go run ./cmd/preflight-detect mutate --rules rules --fixtures fixtures --cases 32
 ```
+
+Fuzz targets live in `internal/normalize/fuzz_test.go` and `internal/rules/fuzz_test.go`; run them with `-fuzz=FuzzParseBytes`, `-fuzz=FuzzMatchEvent` or `-fuzz=FuzzRuleLoadAndEvaluate`. The opt-in live receiver (`go run ./cmd/preflight-detect serve`) is documented in [docs/live-receiver.md](docs/live-receiver.md); keep its loopback default, bearer-token requirement for non-loopback binds, body limits and no-execution properties intact when changing it.
 
 ## Adding a detection
 

@@ -1,6 +1,6 @@
 # Coverage report
 
-**Snapshot:** v0.1.0, 25 rules, 18 fixtures (13 attack, 5 benign), 94 normalized events.
+**Snapshot:** v0.4.0, 25 rules, 18 fixtures (13 attack, 5 benign), 94 normalized events.
 
 ```sh
 preflight-detect coverage

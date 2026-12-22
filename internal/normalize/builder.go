@@ -19,7 +19,6 @@ type builder struct {
 	warnings []string
 	lines    int
 	skipped  int
-	line     int
 	seq      int
 }
 

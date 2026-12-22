@@ -20,10 +20,12 @@ Preflight Detect is an offline analyzer for untrusted agent telemetry. This docu
              Reports leaving the machine (CI artifacts, code scanning, tickets, chat)
 ```
 
+The offline commands (`scan`, `test`, `coverage`, `rules`, `explain`, `convert`, `normalize`, `doctor`, `init`, `mutate`, `version`) never open a socket. The opt-in `serve` command adds one explicit HTTP listener for OTLP JSON and is covered separately below.
+
 Trust boundaries:
 
-1. **Input telemetry is untrusted data.** Prompts, file paths, commands, tool outputs and JSON strings can be attacker-controlled, extremely long, malformed or Unicode-heavy. They are parsed as data and never executed.
-2. **The local filesystem is read-only input.** The tool reads telemetry files and writes only the output path requested by the user (`--output`). It does not modify input files.
+1. **Input telemetry is untrusted data.** Prompts, file paths, commands, tool outputs and JSON strings can be attacker-controlled, extremely long, malformed or Unicode-heavy. They are parsed as data and never executed. The same applies to HTTP request bodies sent to `serve`.
+2. **The local filesystem is read-only input.** Offline commands read telemetry files and write only the output path requested by the user (`--output`); they do not modify input files. `init` writes only the requested starter directory (and refuses existing files without `--force`). `serve` writes only the optional `--out-dir` (`events.jsonl` and `findings.jsonl`, appended).
 3. **The local machine and Go toolchain are trusted.** A compromised host or malicious Go module could alter behavior. `go.sum` pins dependencies; there is one runtime dependency (`gopkg.in/yaml.v3`).
 4. **Reports leave the machine.** Anything written with `--output`, printed to stdout, or uploaded as a CI artifact must be handled as potentially sensitive. Redaction reduces but does not eliminate this risk.
 5. **Rules and fixtures are trusted configuration.** Rules are not sandboxed code; a malicious regex can consume CPU. Review third-party rules before loading them. Regexes are RE2, so there is no backtracking catastrophic blowup, but very large inputs with unbounded patterns are still a resource risk.
@@ -55,12 +57,15 @@ Trust boundaries:
 | Secret literals in outputs | Built-in redactor before reports |
 | Oversized input exhausting memory/CPU | File-size skip limit (64 MiB), per-field clipping (8 KiB), bounded regex quantifiers |
 | Malformed telemetry aborting a scan | Per-line skip + warning; scan continues |
+| Unauthorized or remote ingestion into the live receiver | `serve` binds `127.0.0.1:4318` by default; non-loopback binds are refused at startup unless `--token-file` or `PREFLIGHT_DETECT_TOKEN` supplies a bearer token; token checked in constant time; `/healthz` exposes only status |
+| Oversized, slow or malformed HTTP requests | `--max-body-bytes` cap (default 4 MiB, `413`), 64 KiB header cap, read-header/read/write/idle timeouts, strict path/signal/root validation (`400`/`404`/`405`), request bodies never echoed |
+| Unbounded memory from cross-request correlation | `--stateful` buffer bounded by `--state-buffer` events and `--retention`; findings emitted only for the current request; `--stateful=false` disables buffering |
 
 ## Security properties of the tool
 
 - **No execution.** Harness commands, hooks, MCP servers, package managers and files referenced in telemetry are never run.
-- **No implicit network.** There are no HTTP clients, telemetry endpoints, update checks or cloud calls in the binary.
-- **Read-only inputs.** Only `--output` is written; parent directories are created for that path.
+- **No implicit network.** There are no HTTP clients, telemetry endpoints, update checks or cloud calls in the binary. The only socket is the explicit, opt-in `serve` listener; it is loopback by default, requires a bearer token for non-loopback binds, never fetches URLs from telemetry, and shuts down gracefully on SIGINT/SIGTERM.
+- **Read-only inputs.** Offline commands write only `--output` (parent directories are created for that path). `serve` optionally appends to `events.jsonl` and `findings.jsonl` inside `--out-dir` (files created `0600`); ingested data is never executed or used to load configuration.
 - **No secret echo by default.** Redaction happens in the normalizer before events enter the rule engine. Tool arguments (`attributes.input`) are JSON-serialized and redacted; tool outputs and prompts are redacted before clipping.
 - **Deterministic preview.** `--no-redact` is off by default and is a deliberate opt-out for controlled forensic workflows.
 - **Structured reports.** JSON findings include rule ID, severity, description, evidence string, matched events, tags, false-positive guidance and references. SARIF output is valid 2.1.0 with stable rule metadata and per-finding fingerprints.
@@ -89,6 +94,9 @@ Trust boundaries:
 | PII/secrets in reports | Default redaction; treat reports as sensitive; avoid uploading traces or reports to public CI artifacts if prompts may contain proprietary data. |
 | Prompt injection inside traces affecting an LLM | Preflight Detect does not use an LLM, so trace content cannot steer the analyzer. |
 | Spoofed or incomplete telemetry | Findings are only as good as the logs; absence of a finding does not prove absence of behavior. |
+| Untrusted HTTP clients reaching `serve` | Loopback default; startup refuses non-loopback without a token; bearer auth on data endpoints; body/header/timeout limits; no TLS/rate limiting, so terminate TLS and restrict access with a local reverse proxy if exposed beyond loopback. |
+| Malicious or pathologically nested rule YAML | Rules are trusted configuration; CI fuzz targets (`FuzzRuleLoadAndEvaluate`) and bounded schema validation guard against panics, but do not load untrusted rule bundles. |
+| Mutation/fuzz resource use | `mutate --cases` is bounded (max 10000) with fixed mutation families and a growth cap; fuzz targets run only under `go test -fuzz` with the Go fuzzer's own limits. |
 
 ## Deployment guidance
 
@@ -96,7 +104,7 @@ Trust boundaries:
 - **CI:** scan exported traces in a job with read-only repository permissions. Do not grant the detection job cloud or write-scope tokens. Upload SARIF only to the intended code-scanning target.
 - **Incident response:** take a copy/hash of the original evidence first; run with `--no-redact` only inside a controlled case environment; store reports according to incident-handling policy.
 - **Third-party rules:** review before use; pin rule directories by commit; run `preflight-detect test` against their fixtures.
-- **Air-gapped environments:** build from a pinned module cache or vendor dependencies; the binary needs no network.
+- **Air-gapped environments:** build from a pinned module cache or vendor dependencies; the binary needs no network. Do not run `serve` unless live OTLP JSON ingestion is wanted; if used, keep it on loopback or behind an authenticating TLS proxy and store `--out-dir` files with report-level sensitivity.
 
 ## Reporting security issues
 

@@ -6,9 +6,37 @@ All notable changes to Preflight Detect are documented here. The format follows 
 
 ### Planned
 
-- Live OTLP gRPC/HTTP receiver mode and `init` scaffolding.
 - KQL/Splunk sequence correlation conversion.
+- OTLP gRPC/metrics receiver modes.
 - Additional harness normalizers and real-world benign-corpus contributions.
+
+## [0.4.0] - 2026-12-22
+
+### Added
+
+- **Opt-in live OTLP JSON receiver (`serve`):** accepts `POST /v1/traces` and `POST /v1/logs` with OTLP JSON exports, normalizes events with the existing OTLP ingestion path, evaluates the configured rules and returns `preflight-detect.ingest/v1` JSON findings. Binds `127.0.0.1:4318` by default, refuses non-loopback binds without a bearer token (`--token-file` or `PREFLIGHT_DETECT_TOKEN`), compares tokens in constant time, caps request bodies (default 4 MiB) and headers, uses HTTP read-header/read/write/idle timeouts, never executes ingested data, and shuts down gracefully on SIGINT/SIGTERM. Optional `--out-dir` appends `events.jsonl` and `findings.jsonl` (mode `0600`) with globally unique event IDs. `--fail-on` (default `high`) sets each response's `threshold_met` and the exit code (`2`) at shutdown. `GET /healthz` returns status. See [docs/live-receiver.md](docs/live-receiver.md).
+- **Bounded stateful sequence correlation:** `serve --stateful` (default on) retains a bounded buffer of recent events (`--state-buffer`, default 2048) with timestamp-based retention (`--retention`, default 30m) so sequence rules can correlate across requests in the same session while emitting only findings that involve the current request. `--stateful=false` evaluates requests in isolation.
+- **`init` scaffolding:** `preflight-detect init [dir]` writes a starter project (two sample rules `LOCAL-001`/`LOCAL-002`, synthetic attack and benign fixtures, manifest, README) that passes `preflight-detect test` with 100% coverage; refuses to overwrite existing files without `--force`.
+- **Rule fuzz and mutation testing:** Go fuzz targets `FuzzParseBytes` (all normalizers/auto-detection), `FuzzRuleLoadAndEvaluate` (rule YAML loader/validator/matcher/evaluator) and `FuzzMatchEvent` (JSON condition trees), plus `preflight-detect mutate` for deterministic, bounded fixture mutation (`--seed`, `--cases`, text/JSON report). Mutation runs assert no panics, deterministic outputs, valid baseline expectations and no rule-ID changes (false "clean" or false positives) on whitespace-only mutations.
+- HTTP receiver tests (traces/logs findings, bearer auth, non-loopback refusal, body cap, routing/validation, stateful cross-request correlation, buffer/retention bounds, out-dir persistence, graceful shutdown), scaffold tests, mutation tests and fuzz seed tests.
+- `docs/live-receiver.md` documenting the receiver API, flags, security policy, stateful buffer, output files and limitations.
+
+### Changed
+
+- Version bumped to `0.4.0` (binary, Dockerfile default and release script default).
+- Rule YAML parsing is factored into a byte-level helper shared by file loading and fuzzing; behavior and error messages are unchanged.
+- Removed dead unused helpers/field in `internal/normalize` so `staticcheck` passes cleanly.
+- `serve` exit codes documented: `0` clean shutdown, `1` usage/runtime error, `2` findings met `--fail-on` before shutdown.
+
+### Security
+
+- Documented the live receiver in [SECURITY.md](SECURITY.md) and [docs/threat-model.md](docs/threat-model.md): explicit opt-in, loopback default, token requirement for non-loopback, bounded bodies/timeouts/state, no execution, redaction before evaluation, and no TLS/rate-limiting (use a local reverse proxy if exposing beyond loopback).
+
+### Known limitations
+
+- Live ingestion is OTLP JSON over HTTP only; no gRPC/protobuf, metrics, tailing or persistent state across restarts.
+- The receiver is not a hardened internet-facing service (no TLS termination, rate limiting, durable queue or multi-tenant isolation).
+- Mutation testing uses a fixed six-family mutation strategy (byte corruption, truncation, line edits, insertion, two harmless whitespace forms) and is not a substitute for semantic fuzzing of new rules.
 
 ## [0.3.0] - 2026-12-17
 
@@ -51,7 +79,8 @@ Initial alpha release.
 - Sequence rules and combined negated-regex conditions are skipped by converters rather than approximated.
 - Sigma export uses custom canonical dotted field names; SIEM field extraction/mapping is deployment-specific.
 
-[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.1.0

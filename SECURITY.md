@@ -4,10 +4,23 @@
 
 | Version | Supported |
 |---|---|
-| 0.1.x | Yes (alpha) |
-| < 0.1 | No |
+| 0.4.x | Yes (alpha) |
+| 0.3.x and earlier | No |
 
 Preflight Detect is alpha software. Security fixes are applied to the latest release and `main`.
+
+## Live receiver security posture
+
+The `serve` subcommand is the only component that listens on a socket. It is opt-in; `scan`, `test`, `coverage`, `rules`, `explain`, `convert`, `normalize`, `doctor`, `init`, `mutate` and `version` perform no network I/O.
+
+- Binds `127.0.0.1:4318` by default (loopback only).
+- Refuses any non-loopback listen address unless a bearer token is supplied via `--token-file` or `PREFLIGHT_DETECT_TOKEN`; the token is compared in constant time and never logged.
+- When a token is configured it is required on every `/v1/traces` and `/v1/logs` request; `/healthz` only returns `{"status":"ok"}`.
+- Caps request bodies (`--max-body-bytes`, default 4 MiB) and headers (64 KiB), sets read-header/read/write/idle timeouts, and bounds optional cross-request state (`--state-buffer`, `--retention`).
+- Never executes ingested data; runs the same redaction and clipping as `scan` before evaluation and before writing optional `--out-dir` files (mode `0600`).
+- Has no TLS termination, rate limiting, durable queue or multi-tenant isolation. Expose it beyond loopback only behind a local reverse proxy that terminates TLS and enforces access control.
+
+Reports and output files may still contain sensitive evidence after pattern-based redaction. See [docs/live-receiver.md](docs/live-receiver.md) and [docs/threat-model.md](docs/threat-model.md).
 
 ## Reporting a vulnerability
 

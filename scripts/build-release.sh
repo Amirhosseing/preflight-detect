@@ -5,7 +5,7 @@ NAME="preflight-detect"
 PKG="./cmd/preflight-detect"
 VERSION_PKG="github.com/Amirhosseing/preflight-detect/internal/version"
 
-VERSION="${VERSION:-0.1.0}"
+VERSION="${VERSION:-0.4.0}"
 VERSION="${VERSION#v}"
 COMMIT="${COMMIT:-unknown}"
 COMMIT="${COMMIT:0:7}"

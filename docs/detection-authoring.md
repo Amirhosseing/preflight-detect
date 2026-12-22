@@ -174,6 +174,19 @@ A useful new rule usually needs three fixtures, not one:
 
 Sequence fixtures can be written in `generic` JSONL to make timing and session IDs explicit, or in a harness format to test the normalizer end to end.
 
+## Mutation and fuzz testing
+
+Fixtures prove known behavior; mutation testing checks that small input corruptions do not crash the parsers or engine and that harmless formatting changes do not silently suppress detections.
+
+```sh
+preflight-detect mutate --rules rules --fixtures fixtures --seed 1 --cases 32 --out json
+go test ./internal/normalize -run=^$ -fuzz=FuzzParseBytes -fuzztime=30s
+go test ./internal/rules -run=^$ -fuzz=FuzzMatchEvent -fuzztime=30s
+go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
+```
+
+`mutate` cycles deterministically through six mutation families per fixture: byte corruption, truncation, line edits, bounded byte insertion, surrounding whitespace, and inserted blank lines. The last two are semantic no-ops and must leave the set of triggered rule IDs unchanged (so an attack fixture never becomes falsely clean and a benign fixture never gains findings). The run fails on panics, nondeterministic repeated evaluation, evaluation errors, baseline expectation mismatches or harmless regressions. Seed corpus entries also run under plain `go test ./...`; failures from `-fuzz` runs write a regression input under `testdata/fuzz`, which should be committed.
+
 ## Style for regexes
 
 - Anchor where possible (`^http://`).

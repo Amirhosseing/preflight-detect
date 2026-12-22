@@ -3,22 +3,28 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/Amirhosseing/preflight-detect/internal/backend"
 	"github.com/Amirhosseing/preflight-detect/internal/coverage"
+	"github.com/Amirhosseing/preflight-detect/internal/ingest"
+	"github.com/Amirhosseing/preflight-detect/internal/mutate"
 	"github.com/Amirhosseing/preflight-detect/internal/normalize"
 	"github.com/Amirhosseing/preflight-detect/internal/replay"
 	"github.com/Amirhosseing/preflight-detect/internal/report"
 	"github.com/Amirhosseing/preflight-detect/internal/rules"
+	"github.com/Amirhosseing/preflight-detect/internal/scaffold"
 	"github.com/Amirhosseing/preflight-detect/internal/version"
 )
 
@@ -62,6 +68,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdNormalize(rest, stdout, stderr)
 	case "doctor":
 		return cmdDoctor(rest, stdout, stderr)
+	case "serve":
+		return cmdServe(rest, stdout, stderr)
+	case "init":
+		return cmdInit(rest, stdout, stderr)
+	case "mutate":
+		return cmdMutate(rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "preflight-detect: unknown command %q\n\n", args[0])
 		usage(stderr)
@@ -84,6 +96,9 @@ Commands:
   convert    Convert rules to Sigma, KQL or Splunk SPL
   normalize  Convert telemetry into canonical JSONL
   doctor     Validate rules, fixtures and the local setup
+  serve      Run the opt-in live OTLP JSON receiver on loopback
+  init       Scaffold a starter project with a rule and fixtures
+  mutate     Run deterministic bounded mutation tests over fixtures
   version    Print version information
 
 Common flags:
@@ -99,11 +114,14 @@ Examples:
   preflight-detect explain PD-008
   preflight-detect convert --format sigma --rule PD-019
   preflight-detect normalize ./trace.jsonl
+  preflight-detect serve --rules rules --out-dir out
+  preflight-detect init ./my-detections
+  preflight-detect mutate --rules rules --fixtures fixtures --seed 1 --cases 32
 
 Exit codes:
   0  success
-  1  usage/runtime error, failed fixtures, or coverage below threshold
-  2  scan findings met the --fail-on threshold
+  1  usage/runtime error, failed fixtures, failed mutation run, or coverage below threshold
+  2  scan findings met the --fail-on threshold (or serve saw qualifying findings before shutdown)
 `)
 }
 
@@ -703,5 +721,178 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 		return exitError
 	}
 	fmt.Fprintln(stdout, "status:       OK")
+	return exitOK
+}
+
+// ---------- serve ----------
+
+func cmdServe(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("serve", stderr)
+	listen := fs.String("listen", ingest.DefaultListen, "TCP listen address (loopback only unless a bearer token is configured)")
+	rulesDir := fs.String("rules", defaultDir("rules", "PREFLIGHT_DETECT_RULES"), "rules directory")
+	outDir := fs.String("out-dir", "", "append events.jsonl and findings.jsonl to this directory (optional)")
+	tokenFile := fs.String("token-file", "", "file containing a bearer token (or set PREFLIGHT_DETECT_TOKEN; required for non-loopback)")
+	maxBody := fs.Int64("max-body-bytes", ingest.DefaultMaxBodyBytes, "maximum OTLP JSON request body in bytes")
+	maxText := fs.Int("max-text-bytes", ingest.DefaultMaxTextBytes, "maximum bytes retained per text field")
+	stateful := fs.Bool("stateful", true, "correlate sequence rules across requests with a bounded event buffer")
+	stateBuffer := fs.Int("state-buffer", ingest.DefaultStateBuffer, "maximum events retained for cross-request correlation")
+	retention := fs.Duration("retention", ingest.DefaultRetention, "drop buffered events older than this relative to the newest timestamp")
+	failOn := fs.String("fail-on", rules.SeverityHigh, "exit 2 at shutdown if any finding met this severity: critical, high, medium, low, info, none")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: preflight-detect serve [flags]")
+		fs.PrintDefaults()
+	}
+	positional, code, err := parseCommand(fs, args)
+	if err != nil {
+		if code == exitOK {
+			return exitOK
+		}
+		return fail(stderr, err)
+	}
+	if len(positional) > 0 {
+		return fail(stderr, fmt.Errorf("serve takes no positional arguments (got %q)", positional[0]))
+	}
+	if !validSeverity(*failOn) {
+		return fail(stderr, fmt.Errorf("invalid --fail-on %q", *failOn))
+	}
+	token := strings.TrimSpace(os.Getenv("PREFLIGHT_DETECT_TOKEN"))
+	if *tokenFile != "" {
+		b, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			return fail(stderr, fmt.Errorf("read token file: %w", err))
+		}
+		token = strings.TrimSpace(string(b))
+		if token == "" {
+			return fail(stderr, fmt.Errorf("token file %s is empty", *tokenFile))
+		}
+	}
+	rs, err := loadRules(*rulesDir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	cfg := ingest.Config{
+		Listen:       *listen,
+		Token:        token,
+		OutDir:       *outDir,
+		MaxBodyBytes: *maxBody,
+		MaxTextBytes: *maxText,
+		FailOn:       *failOn,
+		Stateful:     *stateful,
+		StateBuffer:  *stateBuffer,
+		Retention:    *retention,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	stats, err := ingest.Serve(ctx, cfg, rs, stderr)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stderr, "preflight-detect: served %d request(s), %d event(s), %d finding(s), %d rejected\n", stats.Requests, stats.Events, stats.Findings, stats.Rejected)
+	if stats.ThresholdMet {
+		return exitFindings
+	}
+	return exitOK
+}
+
+// ---------- init ----------
+
+func cmdInit(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("init", stderr)
+	force := fs.Bool("force", false, "overwrite existing starter files")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: preflight-detect init [flags] [dir]")
+		fs.PrintDefaults()
+	}
+	positional, code, err := parseCommand(fs, args)
+	if err != nil {
+		if code == exitOK {
+			return exitOK
+		}
+		return fail(stderr, err)
+	}
+	if len(positional) > 1 {
+		return fail(stderr, fmt.Errorf("init takes at most one directory argument (got %d)", len(positional)))
+	}
+	dir := "."
+	if len(positional) == 1 {
+		dir = positional[0]
+	}
+	res, err := scaffold.Init(dir, *force)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	fmt.Fprintf(stdout, "Initialized Preflight Detect starter project in %s\n", res.Dir)
+	for _, f := range res.Files {
+		fmt.Fprintf(stdout, "  created %s\n", filepath.Join(res.Dir, filepath.FromSlash(f)))
+	}
+	rulesPath := filepath.Join(res.Dir, "rules")
+	fixturesPath := filepath.Join(res.Dir, "fixtures")
+	fmt.Fprintf(stdout, "\nNext steps:\n")
+	fmt.Fprintf(stdout, "  preflight-detect test --rules %s --fixtures %s\n", rulesPath, fixturesPath)
+	fmt.Fprintf(stdout, "  preflight-detect scan %s --rules %s --fail-on high\n", filepath.Join(fixturesPath, "attacks"), rulesPath)
+	fmt.Fprintf(stdout, "  preflight-detect serve --rules %s --out-dir out --fail-on high\n", rulesPath)
+	return exitOK
+}
+
+// ---------- mutate ----------
+
+func cmdMutate(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("mutate", stderr)
+	rulesDir := fs.String("rules", defaultDir("rules", "PREFLIGHT_DETECT_RULES"), "rules directory")
+	fixturesDir := fs.String("fixtures", defaultDir("fixtures", "PREFLIGHT_DETECT_FIXTURES"), "fixtures directory")
+	seed := fs.Int64("seed", mutate.DefaultSeed, "PRNG seed for reproducible mutations")
+	cases := fs.Int("cases", mutate.DefaultCases, "mutated inputs per fixture")
+	outFmt := fs.String("out", "text", "output format: text or json")
+	output := fs.String("output", "", "write report to file instead of stdout")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: preflight-detect mutate [flags]")
+		fs.PrintDefaults()
+	}
+	positional, code, err := parseCommand(fs, args)
+	if err != nil {
+		if code == exitOK {
+			return exitOK
+		}
+		return fail(stderr, err)
+	}
+	if len(positional) > 0 {
+		return fail(stderr, fmt.Errorf("mutate takes no positional arguments (got %q)", positional[0]))
+	}
+	if *cases < 1 || *cases > mutate.MaxCases {
+		return fail(stderr, fmt.Errorf("--cases must be between 1 and %d", mutate.MaxCases))
+	}
+	var format string
+	switch strings.ToLower(*outFmt) {
+	case "text":
+		format = "text"
+	case "json":
+		format = "json"
+	default:
+		return fail(stderr, fmt.Errorf("invalid --out %q (want text or json)", *outFmt))
+	}
+	rs, err := loadRules(*rulesDir)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	rep, err := mutate.Run(rs, *fixturesDir, normalize.DefaultOptions(), mutate.Options{Seed: *seed, Cases: *cases})
+	if err != nil {
+		return fail(stderr, err)
+	}
+	var content string
+	if format == "json" {
+		b, err := json.MarshalIndent(rep, "", "  ")
+		if err != nil {
+			return fail(stderr, err)
+		}
+		content = string(b) + "\n"
+	} else {
+		content = mutate.RenderText(rep)
+	}
+	if err := writeOutput(*output, content, stdout); err != nil {
+		return fail(stderr, err)
+	}
+	if !rep.Passed {
+		return exitError
+	}
 	return exitOK
 }

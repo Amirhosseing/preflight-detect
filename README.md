@@ -17,7 +17,7 @@ It is the detection layer of the [Preflight](https://github.com/Amirhosseing/pre
 ```text
 $ preflight-detect scan fixtures/attacks/claude-credential-exfil.jsonl --fail-on none
 
-Preflight Detect 0.1.0
+Preflight Detect 0.4.0
 ──────────────────────────────────────────────────────────────────────
 Files scanned: 1   Events: 8   Sessions: 1   Rules: 25
 Redactions applied: 1
@@ -31,7 +31,7 @@ Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
 
 ## Project status
 
-**Alpha (`v0.3.0`).** The CLI, normalizers, rule engine, replay harness and converters are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today.
+**Alpha (`v0.4.0`).** The CLI, normalizers, rule engine, replay harness, converters, project scaffolder, mutation tester and opt-in live OTLP JSON receiver are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today, plus an opt-in loopback OTLP JSON receiver (`serve`) for evaluating agent telemetry as it arrives.
 
 Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
 
@@ -44,7 +44,10 @@ Read [docs/threat-model.md](docs/threat-model.md) before relying on it for inves
 - **Redacts common secret literals by default** before events reach detectors, reports or JSON output.
 - **Exports reports** as text, JSON, SARIF 2.1.0, OCSF 1.3 Detection Finding events, Markdown and self-contained HTML.
 - **Converts native rules** to Sigma-style YAML, KQL and Splunk SPL where the semantics can be represented losslessly; unsupported rules are explicitly skipped and listed.
-- **Runs offline** with no network calls, no LLM, no telemetry and no execution of untrusted configurations.
+- **Evaluates live OTLP JSON (opt-in)** through `serve`: loopback-bound by default, bearer-token protected for any non-loopback bind, body-limited, timeout-bounded, and stateful across requests within a bounded event buffer. See [docs/live-receiver.md](docs/live-receiver.md).
+- **Scaffolds a starter project** with `init`: sample match and sequence rules, synthetic attack/benign fixtures, a manifest and a README that pass replay and 100% coverage out of the box.
+- **Mutation-tests detections** with `mutate`: deterministic, bounded mutations of fixtures assert no panics, stable outputs, and no false "clean" regressions on whitespace-only changes. Go fuzz targets cover rule loading/evaluation and every parser.
+- **Runs offline by default** with no network calls, no LLM, no telemetry and no execution of untrusted configurations. The only listener is the explicit `serve` subcommand.
 
 ## Quick start
 
@@ -104,6 +107,44 @@ Codex stores rollouts under `~/.codex/sessions/YYYY/MM/DD/`:
 ./bin/preflight-detect scan otlp-traces.json --format otlp --out json --fail-on high
 ```
 
+### Live OTLP JSON receiver (opt-in)
+
+`serve` accepts OTLP JSON trace exports on `POST /v1/traces` and log exports on `POST /v1/logs`, evaluates the configured rules, responds with findings as JSON and optionally appends `events.jsonl` and `findings.jsonl` to `--out-dir`.
+
+```sh
+# Loopback only (127.0.0.1:4318 by default): no token required
+./bin/preflight-detect serve --rules rules --out-dir ./out --fail-on high
+
+# Send an OTLP JSON export
+curl -sS -X POST http://127.0.0.1:4318/v1/traces \
+  -H 'Content-Type: application/json' \
+  --data-binary @otlp-traces.json
+
+# Non-loopback binds are refused unless a bearer token is configured
+printf '%s' "$MY_TOKEN" > token.txt   # keep this file private
+./bin/preflight-detect serve --listen 0.0.0.0:4318 --token-file token.txt --out-dir ./out
+```
+
+Response JSON uses schema `preflight-detect.ingest/v1` with `events`, `findings`, `warnings` and `threshold_met`. The server never executes ingested data. Defaults: 4 MiB request-body cap, 8 KiB per-field text clip, secret redaction on, 5s/15s/30s read-header/read/write timeouts, 2048-event state buffer with a 30-minute retention window across requests (`--stateful=false` disables cross-request correlation). A `GET /healthz` endpoint returns `{"status":"ok"}`. On SIGINT/SIGTERM the server drains in-flight requests and exits `2` if any finding met `--fail-on` (default `high`) during its lifetime, otherwise `0`. Full details are in [docs/live-receiver.md](docs/live-receiver.md).
+
+### Scaffold a project and mutation-test rules
+
+```sh
+# Create a starter project with rules, attack/benign fixtures, manifest and README
+./bin/preflight-detect init ./my-detections
+./bin/preflight-detect test --rules ./my-detections/rules --fixtures ./my-detections/fixtures
+
+# Deterministic bounded mutation testing (seed and cases are reproducible)
+./bin/preflight-detect mutate --rules rules --fixtures fixtures --seed 1 --cases 32 --out json
+
+# Go fuzz targets (short runs shown; run longer locally)
+go test ./internal/normalize -run=^$ -fuzz=FuzzParseBytes -fuzztime=30s
+go test ./internal/rules -run=^$ -fuzz=FuzzMatchEvent -fuzztime=30s
+go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
+```
+
+`init` refuses to overwrite any existing starter file unless `--force` is passed. `mutate` returns exit `1` if any mutation panics, produces nondeterministic output, errors, changes baseline expectations, or changes rule IDs on whitespace-only mutations.
+
 ## Commands
 
 | Command | Purpose |
@@ -116,6 +157,9 @@ Codex stores rollouts under `~/.codex/sessions/YYYY/MM/DD/`:
 | `convert --format sigma\|kql\|splunk` | Convert single-event rules to SIEM formats |
 | `normalize <paths...>` | Emit canonical `preflight-detect.event/v1` JSONL |
 | `doctor` | Validate rules and fixtures and print a local health summary |
+| `serve` | Opt-in live OTLP JSON receiver (`/v1/traces`, `/v1/logs`) on `127.0.0.1:4318` by default |
+| `init [dir]` | Scaffold a starter project with sample rules, attack/benign fixtures, manifest and README (`--force` to overwrite) |
+| `mutate` | Deterministic bounded mutation testing of fixtures for crashes, instability and false-clean regressions |
 | `version` | Print version, commit and build date |
 
 Common flags: `--rules DIR` (default: `$PREFLIGHT_DETECT_RULES`, `./rules`, or rules next to the binary), `--output FILE` to write reports to disk.
@@ -125,10 +169,10 @@ Common flags: `--rules DIR` (default: `$PREFLIGHT_DETECT_RULES`, `./rules`, or r
 | Code | Meaning |
 |---:|---|
 | `0` | Success |
-| `1` | Usage/runtime error, failed fixture, or coverage below `--min-coverage` |
-| `2` | `scan` findings met the `--fail-on` threshold (default `high`) |
+| `1` | Usage/runtime error, failed fixture, failed mutation run, or coverage below `--min-coverage` |
+| `2` | `scan` findings met the `--fail-on` threshold (default `high`), or `serve` saw qualifying findings before shutdown |
 
-`scan --fail-on none` always exits `0` when the scan itself succeeds.
+`scan --fail-on none` always exits `0` when the scan itself succeeds. `serve` uses `--fail-on` for the process exit status at shutdown and for each response's `threshold_met` field.
 
 ## Detection catalog
 
@@ -279,7 +323,7 @@ The Action is a Docker action; it uses the bundled rules by default and reads `p
 
 ## Telemetry formats and privacy
 
-Supported in `v0.1.0`:
+Supported in `v0.4.0`:
 
 | Format | What is parsed | Example |
 |---|---|---|
@@ -287,6 +331,8 @@ Supported in `v0.1.0`:
 | `codex` | Codex CLI rollout JSONL (`session_meta`, `response_item` messages/function calls/custom tool calls/outputs, `event_msg`) | [fixture](fixtures/attacks/codex-command-and-config.jsonl) |
 | `opencode` | OpenCode message exports: JSON array, `{messages: [...]}` or JSONL with `info`/`parts` (text and tool parts) | [fixture](fixtures/attacks/opencode-mcp-injection.json) |
 | `generic` | Canonical dotted fields or aliases in JSON/JSONL/JSON arrays | [fixture](fixtures/attacks/generic-read-then-mcp.jsonl) |
+| `agentir` | AgentIR investigation reports (`agentir.report/v1` JSON timelines) | [README tests](cmd/preflight-detect/main_test.go) |
+| `otlp` | OTLP JSON trace (`resourceSpans`) and log (`resourceLogs`) exports; also accepted live by `serve` | [README tests](cmd/preflight-detect/main_test.go) |
 
 The canonical event model is documented in [docs/telemetry-spec.md](docs/telemetry-spec.md). Text fields are clipped to 8 KiB by default (`--max-text-bytes`), directories are walked for `.jsonl`, `.ndjson`, `.json` and `.log` files, and files above 64 MiB are skipped (`--max-file-bytes`).
 
@@ -305,6 +351,9 @@ preflight-detect/
 │   ├── coverage/              # rule / severity / ATT&CK / ATLAS coverage
 │   ├── backend/               # Sigma, KQL and Splunk conversion
 │   ├── report/                # text, JSON, SARIF, OCSF, Markdown, HTML
+│   ├── ingest/                # opt-in live OTLP JSON HTTP receiver
+│   ├── mutate/                # deterministic bounded fixture mutation testing
+│   ├── scaffold/              # `init` starter project files
 │   └── version/
 ├── rules/                     # 25 detection rules (one YAML file per rule)
 ├── fixtures/                  # attack and benign traces + manifest.yaml
@@ -323,17 +372,25 @@ go vet ./...
 go run ./cmd/preflight-detect doctor
 go run ./cmd/preflight-detect test
 go run ./cmd/preflight-detect coverage --min-coverage 100
+go run ./cmd/preflight-detect mutate --rules rules --fixtures fixtures --cases 32
+go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
+# Fuzz targets: seed corpus runs with `go test ./...`; fuzz longer locally
+go test ./internal/normalize -run=^$ -fuzz=FuzzParseBytes -fuzztime=30s
+go test ./internal/rules -run=^$ -fuzz=FuzzMatchEvent -fuzztime=30s
+go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
 ```
 
-The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion and CLI behavior/exit codes.
+The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion, live receiver framing/auth/limits/stateful correlation, scaffolding, mutation testing and CLI behavior/exit codes. Fuzz targets treat rule YAML and telemetry as untrusted and assert that parsing, validation and evaluation never panic and always produce JSON-serializable output.
 
 ## Limits and roadmap
 
 **Known limits (alpha):**
 
 - Heuristic detections produce false positives and false negatives; every rule documents possible benign causes.
-- Sequence correlation is bounded to in-process event sets; there is no streaming/stateful engine yet.
-- No live OTLP gRPC/HTTP receiver in `v0.3.0`; OTLP ingestion reads OTLP JSON trace/log exports as files.
+- The offline commands remain stateless per invocation. `serve` adds bounded in-process state across HTTP requests (default 2048 events, 30-minute timestamp retention, `--state-buffer`/`--retention` tunable); state is not persisted across restarts and is not shared between processes.
+- OTLP ingestion is **JSON over HTTP** only. There is no OTLP gRPC listener, no protobuf decoding, no OTLP metrics ingestion and no live collector/tailing mode. OTLP JSON trace/log exports are read as files by `scan` or posted to `serve`.
+- `serve` is an evaluation receiver, not a hardened internet-facing service: it binds loopback by default, refuses non-loopback binds without a bearer token, and has body/header limits and HTTP timeouts, but it has no TLS termination, rate limiting, multi-tenant isolation or durable queue. Put it behind a local reverse proxy if it must be exposed.
 - OTLP GenAI mapping is best-effort over common semantic-convention attributes (`gen_ai.*`, `mcp.*`, tool-name heuristics); unknown spans/logs become generic events or carry their original attributes rather than being dropped silently.
 - OCSF export maps findings to Detection Finding (class_uid 2004) events; unmatched fields (rule ID, tags, references, false-positive notes, session/event IDs) are preserved under `unmapped` and `evidences[].data`.
 - Sigma/KQL/Splunk outputs are single-event translations; sequence rules require backend-specific correlation.
@@ -342,8 +399,7 @@ The test suite covers normalizers, matcher operators, sequence windowing and ses
 
 **Roadmap:**
 
-- v0.4: live OTLP receiver mode, `init` project scaffolding, rule-test fuzzing.
-- v0.5: ClickHouse/Elastic/Sentinel backends, sequence conversion for KQL/Splunk, live collector mode, Preflight Fleet integration.
+- v0.5: ClickHouse/Elastic/Sentinel backends, sequence conversion for KQL/Splunk, OTLP gRPC/metrics receiver, Preflight Fleet integration.
 - Later: trace-to-rule synthesis, signed community detection packs, adversarial mutation testing of detections, benign-corpus privacy transforms.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.

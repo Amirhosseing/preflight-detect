@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -136,17 +135,6 @@ func firstValue(m map[string]any, keys ...string) any {
 	return nil
 }
 
-func firstMap(m map[string]any, keys ...string) map[string]any {
-	for _, k := range keys {
-		if x := asMap(m[k]); x != nil {
-			return x
-		}
-	}
-	return nil
-}
-
-// contentText extracts text from common message content shapes:
-// string, []blocks with text/content, or {text/content}.
 func contentText(v any) string {
 	switch x := v.(type) {
 	case string:
@@ -290,26 +278,6 @@ func extractURL(m map[string]any) string {
 
 func normalizeEventTimestamps(ev schema.Event) {
 	ev.NormalizeTimestamps()
-}
-
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func clipRunes(s string, max int) string {
-	if max <= 0 || len(s) <= max {
-		return s
-	}
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return string(r[:max]) + "…[truncated]"
 }
 
 func validUTF8Prefix(b []byte) string {

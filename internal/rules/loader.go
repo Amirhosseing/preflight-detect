@@ -39,6 +39,32 @@ func LoadDir(dir string) (*RuleSet, error) {
 	return LoadFiles(files)
 }
 
+// parseRuleBytes decodes zero or more YAML documents into validated rules.
+func parseRuleBytes(data []byte, source string) ([]Rule, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	var parsed []Rule
+	for {
+		var r Rule
+		err := dec.Decode(&r)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", filepath.ToSlash(source), err)
+		}
+		if r.ID == "" && r.Title == "" && r.Schema == "" {
+			continue // empty document
+		}
+		r.Source = filepath.ToSlash(source)
+		if err := ValidateRule(&r); err != nil {
+			return nil, fmt.Errorf("%s: %w", filepath.ToSlash(source), err)
+		}
+		parsed = append(parsed, r)
+	}
+	return parsed, nil
+}
+
 // LoadFiles loads one or more YAML rule files. A file may contain multiple
 // YAML documents separated by "---".
 func LoadFiles(paths []string) (*RuleSet, error) {
@@ -48,34 +74,16 @@ func LoadFiles(paths []string) (*RuleSet, error) {
 		if err != nil {
 			return nil, err
 		}
-		dec := yaml.NewDecoder(bytes.NewReader(data))
-		dec.KnownFields(true)
-		doc := 0
-		for {
-			var r Rule
-			err := dec.Decode(&r)
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", filepath.ToSlash(path), err)
-			}
-			doc++
-			if r.ID == "" && r.Title == "" && r.Schema == "" {
-				continue // empty document
-			}
-			r.Source = filepath.ToSlash(path)
-			if err := ValidateRule(&r); err != nil {
-				return nil, fmt.Errorf("%s: %w", filepath.ToSlash(path), err)
-			}
+		parsed, err := parseRuleBytes(data, path)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range parsed {
 			if prev, exists := rs.ByID[r.ID]; exists {
 				return nil, fmt.Errorf("duplicate rule id %s in %s and %s", r.ID, prev.Source, r.Source)
 			}
 			rs.Rules = append(rs.Rules, r)
 			rs.ByID[r.ID] = r
-		}
-		if doc == 0 {
-			continue
 		}
 	}
 	if len(rs.Rules) == 0 {

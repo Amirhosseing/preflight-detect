@@ -23,7 +23,7 @@ func runCLI(t *testing.T, args ...string) (int, string, string) {
 
 func TestVersionAndHelp(t *testing.T) {
 	code, out, _ := runCLI(t, "version")
-	if code != 0 || !strings.Contains(out, "0.3.0") {
+	if code != 0 || !strings.Contains(out, "0.4.0") {
 		t.Fatalf("version: code=%d out=%q", code, out)
 	}
 	code, out, _ = runCLI(t, "help")
@@ -279,5 +279,109 @@ func TestCoverageDoctorExplainConvert(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &ev); err != nil {
 			t.Fatalf("normalize line is not JSON: %v", err)
 		}
+	}
+}
+
+func TestInitCommandScaffold(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "starter")
+	code, out, errOut := runCLI(t, "init", dir)
+	if code != 0 {
+		t.Fatalf("init code=%d stderr=%s", code, errOut)
+	}
+	if !strings.Contains(out, "Initialized") || !strings.Contains(out, "LOCAL-001") {
+		t.Errorf("unexpected init output:\n%s", out)
+	}
+	// The generated starter must pass its own fixtures with 100% coverage and
+	// gate an attack scan at exit 2.
+	code, out, errOut = runCLI(t, "test", "--rules", filepath.Join(dir, "rules"), "--fixtures", filepath.Join(dir, "fixtures"), "--out", "json", "--min-coverage", "100")
+	if code != 0 {
+		t.Fatalf("starter test code=%d stderr=%s\n%s", code, errOut, out)
+	}
+	var rep struct {
+		Fixtures int `json:"fixtures"`
+		Passed   int `json:"passed"`
+		Failed   int `json:"failed"`
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil || rep.Fixtures != 2 || rep.Passed != 2 || rep.Failed != 0 {
+		t.Fatalf("unexpected starter replay: %+v err=%v\n%s", rep, err, out)
+	}
+	code, _, _ = runCLI(t, "scan", filepath.Join(dir, "fixtures", "attacks"), "--rules", filepath.Join(dir, "rules"))
+	if code != exitFindings {
+		t.Errorf("starter attack scan exit=%d, want %d", code, exitFindings)
+	}
+	code, _, _ = runCLI(t, "scan", filepath.Join(dir, "fixtures", "benign"), "--rules", filepath.Join(dir, "rules"))
+	if code != exitOK {
+		t.Errorf("starter benign scan exit=%d, want 0", code)
+	}
+	// Second init refuses to overwrite; --force succeeds.
+	code, _, errOut = runCLI(t, "init", dir)
+	if code != exitError || !strings.Contains(errOut, "refusing to overwrite") {
+		t.Errorf("second init code=%d stderr=%s", code, errOut)
+	}
+	code, _, errOut = runCLI(t, "init", "--force", dir)
+	if code != exitOK {
+		t.Errorf("init --force code=%d stderr=%s", code, errOut)
+	}
+	code, _, _ = runCLI(t, "init", "a", "b")
+	if code != exitError {
+		t.Errorf("init with two dirs code=%d, want 1", code)
+	}
+}
+
+func TestMutateCommand(t *testing.T) {
+	code, out, errOut := runCLI(t, "mutate", "--rules", repoPath("rules"), "--fixtures", repoPath("fixtures"), "--cases", "6", "--seed", "3")
+	if code != 0 {
+		t.Fatalf("mutate code=%d stderr=%s\n%s", code, errOut, out)
+	}
+	if !strings.Contains(out, "Status: OK") || !strings.Contains(out, "seed 3") {
+		t.Errorf("unexpected mutate output:\n%s", out)
+	}
+	code, out, errOut = runCLI(t, "mutate", "--rules", repoPath("rules"), "--fixtures", repoPath("fixtures"), "--cases", "6", "--out", "json")
+	if code != 0 {
+		t.Fatalf("mutate json code=%d stderr=%s", code, errOut)
+	}
+	var rep map[string]any
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("invalid mutate JSON: %v\n%s", err, out)
+	}
+	if rep["schema"] != "preflight-detect.mutate/v1" || rep["passed"] != true {
+		t.Errorf("unexpected mutate report: %v", rep)
+	}
+	for _, bad := range [][]string{
+		{"mutate", "--rules", repoPath("rules"), "--fixtures", repoPath("fixtures"), "--cases", "0"},
+		{"mutate", "--rules", repoPath("rules"), "--fixtures", repoPath("fixtures"), "--cases", "6", "--out", "xml"},
+		{"mutate", "--rules", repoPath("rules"), "--fixtures", repoPath("fixtures"), "extra"},
+	} {
+		if code, _, _ := runCLI(t, bad...); code != exitError {
+			t.Errorf("%v exit=%d, want 1", bad, code)
+		}
+	}
+}
+
+func TestServeCommandRefusesUnsafeConfig(t *testing.T) {
+	t.Setenv("PREFLIGHT_DETECT_TOKEN", "")
+	code, _, errOut := runCLI(t, "serve", "--listen", "0.0.0.0:0", "--rules", repoPath("rules"))
+	if code != exitError || !strings.Contains(errOut, "non-loopback") {
+		t.Fatalf("serve non-loopback code=%d stderr=%s", code, errOut)
+	}
+	code, _, _ = runCLI(t, "serve", "--listen", "127.0.0.1:0", "--rules", repoPath("rules"), "--fail-on", "bogus")
+	if code != exitError {
+		t.Errorf("serve invalid fail-on code=%d", code)
+	}
+	code, _, _ = runCLI(t, "serve", "--token-file", filepath.Join(t.TempDir(), "missing"), "--rules", repoPath("rules"))
+	if code != exitError {
+		t.Errorf("serve missing token file code=%d", code)
+	}
+	empty := filepath.Join(t.TempDir(), "empty-token")
+	if err := os.WriteFile(empty, []byte(" \n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, _ = runCLI(t, "serve", "--token-file", empty, "--rules", repoPath("rules"))
+	if code != exitError {
+		t.Errorf("serve empty token file code=%d", code)
+	}
+	code, _, _ = runCLI(t, "serve", "--rules", repoPath("rules"), "extra")
+	if code != exitError {
+		t.Errorf("serve positional arg code=%d", code)
 	}
 }
