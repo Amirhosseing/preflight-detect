@@ -26,6 +26,7 @@ All notable changes to Preflight Detect are documented here. The format follows 
 - Version bumped to `0.4.0` (binary, Dockerfile default and release script default).
 - Rule YAML parsing is factored into a byte-level helper shared by file loading and fuzzing; behavior and error messages are unchanged.
 - Removed dead unused helpers/field in `internal/normalize` so `staticcheck` passes cleanly.
+- CI now pins the macOS runner label to `macos-15-intel` (after `macos-latest` arm64 jobs queued and were auto-cancelled) and pins all Actions to commit SHAs.
 - `serve` exit codes documented: `0` clean shutdown, `1` usage/runtime error, `2` findings met `--fail-on` before shutdown.
 
 ### Security
