@@ -44,6 +44,12 @@ const (
 	// newest timestamp seen.
 	DefaultRetention = 30 * time.Minute
 
+	// maxFutureSkew bounds how far ahead of the receiver's clock an event
+	// timestamp may be before it is clamped for retention purposes. Telemetry
+	// timestamps are untrusted: a single event dated in the future must not
+	// become the retention anchor and evict every real event from the buffer.
+	maxFutureSkew = 5 * time.Minute
+
 	defaultReadHeaderTimeout = 5 * time.Second
 	defaultReadTimeout       = 15 * time.Second
 	defaultWriteTimeout      = 30 * time.Second
@@ -144,6 +150,17 @@ type Handler struct {
 
 	eventsFile   *os.File
 	findingsFile *os.File
+
+	// now is the receiver clock used to bound future-dated timestamps. Tests
+	// may replace it; nil means time.Now.
+	now func() time.Time
+}
+
+func (h *Handler) clock() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now()
 }
 
 // New creates a Handler after validating the configuration.
@@ -425,23 +442,46 @@ func findingTouches(f rules.Finding, ids map[string]bool) bool {
 
 // pruneBufferLocked enforces the event-count bound and the timestamp
 // retention window relative to the newest timestamp in the buffer.
+//
+// Event timestamps come from untrusted telemetry. A single event dated far in
+// the future would otherwise become the retention anchor and drop every real
+// buffered event on the next prune, silently disabling cross-request sequence
+// correlation. Timestamps beyond the receiver clock plus maxFutureSkew are
+// therefore clamped to that bound when computing the anchor.
 func (h *Handler) pruneBufferLocked() {
 	if len(h.buf) > h.cfg.StateBuffer {
 		h.buf = append([]schema.Event(nil), h.buf[len(h.buf)-h.cfg.StateBuffer:]...)
 	}
+	if len(h.buf) == 0 || h.cfg.Retention <= 0 {
+		return
+	}
+	horizon := h.clock().Add(maxFutureSkew)
 	var newest time.Time
 	for _, ev := range h.buf {
-		if t := ev.Time(); !t.IsZero() && t.After(newest) {
+		t := ev.Time()
+		if t.IsZero() {
+			continue
+		}
+		if t.After(horizon) {
+			t = horizon
+		}
+		if t.After(newest) {
 			newest = t
 		}
 	}
-	if newest.IsZero() || h.cfg.Retention <= 0 {
+	if newest.IsZero() {
 		return
 	}
 	kept := h.buf[:0]
 	for _, ev := range h.buf {
-		if t := ev.Time(); !t.IsZero() && newest.Sub(t) > h.cfg.Retention {
-			continue
+		t := ev.Time()
+		if !t.IsZero() {
+			if t.After(horizon) {
+				t = horizon
+			}
+			if newest.Sub(t) > h.cfg.Retention {
+				continue
+			}
 		}
 		kept = append(kept, ev)
 	}
