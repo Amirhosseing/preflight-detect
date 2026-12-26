@@ -11,6 +11,10 @@
 /preflight-detect.sarif
 /coverage.out
 
+# Python bytecode
+__pycache__/
+*.pyc
+
 # Editor / OS
 .DS_Store
 Thumbs.db
