@@ -1,0 +1,21 @@
+{
+  "version": "0.4.1",
+  "description": "Offline, testable detections for AI agents and MCP",
+  "homepage": "https://github.com/Amirhosseing/preflight-detect",
+  "license": "Apache-2.0",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_windows_amd64.zip",
+      "hash": "a31c8c5bba0d951a6185d82a2ac9ab685defa8c8bfb7fd0ed6c48cf0b3cc429d"
+    }
+  },
+  "extract_dir": "preflight-detect_0.4.1_windows_amd64",
+  "bin": "preflight-detect.exe",
+  "checkver": {
+    "github": "https://github.com/Amirhosseing/preflight-detect"
+  },
+  "autoupdate": {
+    "url": "https://github.com/Amirhosseing/preflight-detect/releases/download/v$version/preflight-detect_$version_windows_amd64.zip",
+    "extract_dir": "preflight-detect_$version_windows_amd64"
+  }
+}

@@ -4,6 +4,10 @@ All notable changes to Preflight Detect are documented here. The format follows 
 
 ## [Unreleased]
 
+### Changed
+
+- **Distribution packaging:** added a Homebrew formula (`Formula/preflight-detect.rb`), a Scoop manifest (`bucket/preflight-detect.json`) and a winget singleton manifest (`packaging/winget/Amirhosseing.PreflightDetect.yaml`) for v0.4.1, plus `scripts/update_packaging.py` to refresh versions, URLs and SHA-256 hashes from `checksums.txt`. After publishing a release, the release workflow commits refreshed manifests back to `main`; winget catalog submission remains manual.
+
 ### Planned
 
 - KQL/Splunk sequence correlation conversion.

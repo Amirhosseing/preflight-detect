@@ -81,6 +81,25 @@ go build -o bin/preflight-detect ./cmd/preflight-detect
 
 On Windows PowerShell, use `.\bin\preflight-detect.exe`.
 
+### Install a prebuilt binary
+
+Prebuilt binaries for Linux, macOS and Windows (amd64/arm64) are attached to each [GitHub Release](https://github.com/Amirhosseing/preflight-detect/releases), together with `checksums.txt`, a CycloneDX 1.5 SBOM (`*.cdx.json`) for every archive, GitHub build-provenance attestations and keyless cosign signatures (`*.sigstore.json`). See [Verifying releases](#verifying-releases).
+
+The repository doubles as a Homebrew tap and a Scoop bucket for the latest release:
+
+```sh
+# macOS / Linux (Homebrew)
+brew tap Amirhosseing/preflight-detect https://github.com/Amirhosseing/preflight-detect && brew install preflight-detect
+
+# Windows (Scoop)
+scoop bucket add preflight-detect https://github.com/Amirhosseing/preflight-detect && scoop install preflight-detect
+
+# Any platform with Go 1.27.5+
+go install github.com/Amirhosseing/preflight-detect/cmd/preflight-detect@latest
+```
+
+For winget, the package manifest is maintained at [`packaging/winget/Amirhosseing.PreflightDetect.yaml`](packaging/winget/Amirhosseing.PreflightDetect.yaml). Winget catalog submission is manual (for example `wingetcreate submit` with that manifest) and is not automated by the release workflow. After each release, `scripts/update_packaging.py` refreshes the version, URLs and SHA-256 hashes in `Formula/preflight-detect.rb`, `bucket/preflight-detect.json` and the winget manifest.
+
 ### Scan a real Claude Code session
 
 Claude Code stores project sessions under `~/.claude/projects/<project>/<session>.jsonl`:
@@ -383,10 +402,13 @@ preflight-detect/
 │   ├── scaffold/              # `init` starter project files
 │   └── version/
 ├── schemas/                   # JSON Schema for scan JSON output + example report
+├── Formula/                   # Homebrew formula
+├── bucket/                    # Scoop manifest
+├── packaging/winget/          # winget singleton manifest
 ├── rules/                     # 25 detection rules (one YAML file per rule)
 ├── fixtures/                  # attack and benign traces + manifest.yaml
 ├── docs/                      # telemetry spec, authoring, coverage, threat model
-├── scripts/                   # release build, SBOM generator, Action entrypoint
+├── scripts/                   # release build, SBOM/packaging update helpers, Action entrypoint
 ├── action.yml                 # GitHub Action
 ├── Dockerfile
 └── .github/workflows/         # CI, CodeQL, OpenSSF Scorecard and release workflows

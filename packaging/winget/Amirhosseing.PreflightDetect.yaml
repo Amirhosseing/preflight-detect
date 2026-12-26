@@ -1,0 +1,41 @@
+# Created with wingetcreate. The release workflow refreshes PackageVersion,
+# InstallerUrl, NestedInstallerFiles and InstallerSha256 from checksums.txt via
+# scripts/update_packaging.py. Submission to the winget repository is manual.
+PackageIdentifier: Amirhosseing.PreflightDetect
+PackageVersion: 0.4.1
+PackageLocale: en-US
+Publisher: Amirhosseing
+PublisherUrl: https://github.com/Amirhosseing
+PublisherSupportUrl: https://github.com/Amirhosseing/preflight-detect/issues
+PackageName: Preflight Detect
+PackageUrl: https://github.com/Amirhosseing/preflight-detect
+License: Apache-2.0
+LicenseUrl: https://github.com/Amirhosseing/preflight-detect/blob/main/LICENSE
+ShortDescription: Offline, testable detections for AI agents and MCP
+Description: >-
+  Preflight Detect normalizes Claude Code, Codex CLI, OpenCode, AgentIR and
+  OTLP JSON agent telemetry into canonical events, runs behavioral detection
+  rules with fixture replay and coverage gates, and exports text, JSON, SARIF,
+  OCSF, Markdown and HTML reports. It runs offline by default and never
+  executes untrusted telemetry, configurations or rules.
+Moniker: preflight-detect
+Tags:
+  - security
+  - ai-agents
+  - mcp
+  - detection
+  - security-operations
+  - devsecops
+  - cli
+ReleaseNotesUrl: https://github.com/Amirhosseing/preflight-detect/releases/latest
+Installers:
+  - Architecture: x64
+    InstallerType: zip
+    NestedInstallerType: portable
+    NestedInstallerFiles:
+      - RelativeFilePath: preflight-detect_0.4.1_windows_amd64/preflight-detect.exe
+        PortableCommandAlias: preflight-detect
+    InstallerUrl: https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_windows_amd64.zip
+    InstallerSha256: a31c8c5bba0d951a6185d82a2ac9ab685defa8c8bfb7fd0ed6c48cf0b3cc429d
+ManifestType: singleton
+ManifestVersion: 1.6.0

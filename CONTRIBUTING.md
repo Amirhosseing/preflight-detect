@@ -32,12 +32,13 @@ Fuzz targets live in `internal/normalize/fuzz_test.go` and `internal/rules/fuzz_
 
 `go test ./...` includes JSON report schema validation in `internal/schemacheck`: it checks the committed example in `schemas/examples/` and freshly generated reports for every fixture against [`schemas/preflight-detect.report.v1.schema.json`](schemas/preflight-detect.report.v1.schema.json). If you change the JSON output of `scan --out json` (for example `internal/report.ScanReport` or `internal/rules.Finding`), update the schema and regenerate the example as described in [schemas/README.md](schemas/README.md).
 
-Release helper scripts are stdlib-only Python 3 and shell: `scripts/build-release.sh` cross-builds the five archives and `scripts/make-sbom.py` generates a CycloneDX 1.5 SBOM (`*.cdx.json`) per archive and rewrites `checksums.txt`. Test the SBOM generator against a built or synthetic `dist/` directory, and validate changed workflow YAML before pushing:
+Release helper scripts are stdlib-only Python 3 and shell: `scripts/build-release.sh` cross-builds the five archives, `scripts/make-sbom.py` generates a CycloneDX 1.5 SBOM (`*.cdx.json`) per archive and rewrites `checksums.txt`, and `scripts/update_packaging.py` refreshes `Formula/preflight-detect.rb`, `bucket/preflight-detect.json` and `packaging/winget/Amirhosseing.PreflightDetect.yaml` from `checksums.txt` (use `--check` to verify without writing). Test the SBOM and packaging helpers against a built or synthetic `dist/` directory, and validate changed workflow YAML before pushing:
 
 ```sh
-python3 -m py_compile scripts/make-sbom.py
+python3 -m py_compile scripts/make-sbom.py scripts/update_packaging.py
 bash scripts/build-release.sh
 python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.4.1
+python3 scripts/update_packaging.py --version 0.4.1 --checksums dist/checksums.txt --check
 python3 -c "import yaml, pathlib; [yaml.safe_load(p.read_text(encoding='utf-8')) for p in pathlib.Path('.github/workflows').glob('*.yml')]"
 ```
 
