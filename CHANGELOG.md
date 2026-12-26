@@ -4,15 +4,30 @@ All notable changes to Preflight Detect are documented here. The format follows 
 
 ## [Unreleased]
 
-### Changed
-
-- Release workflow now attests every archive and `checksums.txt` with GitHub build provenance (`actions/attest-build-provenance`, keyless OIDC); verify a downloaded archive with `gh attestation verify <archive> --repo Amirhosseing/preflight-detect` (applies to releases tagged after this change).
-
 ### Planned
 
 - KQL/Splunk sequence correlation conversion.
 - OTLP gRPC/metrics receiver modes.
 - Additional harness normalizers and real-world benign-corpus contributions.
+
+## [0.4.1] - 2026-12-26
+
+### Added
+
+- **Per-archive CycloneDX 1.5 SBOMs:** `scripts/make-sbom.py` (Python standard library only) hashes every regular file inside each release archive and writes a deterministic `dist/<archive stem>.cdx.json` with SHA-256, size and archive path properties; it then rewrites `dist/checksums.txt` so checksums cover every archive and SBOM.
+- **Signed and attested releases:** `release.yml` attests every archive, SBOM and `checksums.txt` with GitHub build provenance (`actions/attest-build-provenance`, keyless OIDC), signs each artifact with keyless Sigstore cosign (`cosign sign-blob --bundle`, producing `*.sigstore.json`) and verifies both provenance (`gh attestation verify`) and signatures (`cosign verify-blob`) before publishing. Each release now publishes 17 assets, and the verification commands are documented in the README "Verifying releases" section.
+- **JSON Schema for `scan --out json`:** `schemas/preflight-detect.report.v1.schema.json` (JSON Schema draft 2020-12) describes the `preflight-detect.report/v1` document, with an example report in `schemas/examples/` and compatibility notes in `schemas/README.md`. `go test ./...` validates committed and freshly generated reports through the new stdlib-only `internal/schemacheck` package.
+- **CodeQL and OpenSSF Scorecard workflows:** `.github/workflows/codeql.yml` (Go analysis on push, pull request and weekly schedule) and `.github/workflows/scorecard.yml` (weekly, branch-protection, push and manual runs), with all Actions pinned to verified commit SHAs.
+- **CI reliability:** workflow-level `concurrency` cancels superseded runs, and every CI/CodeQL/Scorecard/release job has a `timeout-minutes` bound (20 minutes for test and CodeQL, 30 for the demo and release jobs, 15 for Scorecard).
+
+### Changed
+
+- Version bumped to `0.4.1` (binary, Dockerfile default and release script default).
+- README, `SECURITY.md` and `CONTRIBUTING.md` document release verification, SBOMs, the published report schema and the schema/SBOM checks.
+
+### Fixed
+
+- `serve` now clamps event timestamps beyond the receiver clock plus five minutes when computing the retention anchor, so a single far-future event can no longer evict real buffered events and suppress cross-request sequence correlation ([#1](https://github.com/Amirhosseing/preflight-detect/pull/1)).
 
 ## [0.4.0] - 2026-12-22
 
@@ -84,7 +99,8 @@ Initial alpha release.
 - Sequence rules and combined negated-regex conditions are skipped by converters rather than approximated.
 - Sigma export uses custom canonical dotted field names; SIEM field extraction/mapping is deployment-specific.
 
-[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.3.0
 [0.2.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.2.0

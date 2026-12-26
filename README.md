@@ -3,6 +3,7 @@
 **Testable detections for AI agents and MCP.** Offline detection-as-code for Claude Code, Codex, OpenCode and generic agent telemetry.
 
 [![CI](https://github.com/Amirhosseing/preflight-detect/actions/workflows/ci.yml/badge.svg)](https://github.com/Amirhosseing/preflight-detect/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Amirhosseing/preflight-detect/badge)](https://scorecard.dev/viewer/?uri=github.com/Amirhosseing/preflight-detect)
 [![Release](https://img.shields.io/github/v/release/Amirhosseing/preflight-detect)](https://github.com/Amirhosseing/preflight-detect/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?logo=go&logoColor=white)](go.mod)
@@ -17,7 +18,7 @@ It is the detection layer of the [Preflight](https://github.com/Amirhosseing/pre
 ```text
 $ preflight-detect scan fixtures/attacks/claude-credential-exfil.jsonl --fail-on none
 
-Preflight Detect 0.4.0
+Preflight Detect 0.4.1
 ──────────────────────────────────────────────────────────────────────
 Files scanned: 1   Events: 8   Sessions: 1   Rules: 25
 Redactions applied: 1
@@ -31,7 +32,7 @@ Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
 
 ## Project status
 
-**Alpha (`v0.4.0`).** The CLI, normalizers, rule engine, replay harness, converters, project scaffolder, mutation tester and opt-in live OTLP JSON receiver are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today, plus an opt-in loopback OTLP JSON receiver (`serve`) for evaluating agent telemetry as it arrives.
+**Alpha (`v0.4.1`).** The CLI, normalizers, rule engine, replay harness, converters, project scaffolder, mutation tester and opt-in live OTLP JSON receiver are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today, plus an opt-in loopback OTLP JSON receiver (`serve`) for evaluating agent telemetry as it arrives.
 
 Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
 
@@ -42,7 +43,7 @@ Read [docs/threat-model.md](docs/threat-model.md) before relying on it for inves
 - **Replays a fixture suite** and compares the exact set of triggered rule IDs with expectations (`test`).
 - **Reports coverage** by rule, severity, ATT&CK technique and ATLAS technique (`coverage`).
 - **Redacts common secret literals by default** before events reach detectors, reports or JSON output.
-- **Exports reports** as text, JSON, SARIF 2.1.0, OCSF 1.3 Detection Finding events, Markdown and self-contained HTML.
+- **Exports reports** as text, JSON, SARIF 2.1.0, OCSF 1.3 Detection Finding events, Markdown and self-contained HTML. The JSON report schema (`preflight-detect.report/v1`) is published as a draft 2020-12 JSON Schema in [`schemas/`](schemas/README.md) and validated in `go test ./...`.
 - **Converts native rules** to Sigma-style YAML, KQL and Splunk SPL where the semantics can be represented losslessly; unsupported rules are explicitly skipped and listed.
 - **Evaluates live OTLP JSON (opt-in)** through `serve`: loopback-bound by default, bearer-token protected for any non-loopback bind, body-limited, timeout-bounded, and stateful across requests within a bounded event buffer. See [docs/live-receiver.md](docs/live-receiver.md).
 - **Scaffolds a starter project** with `init`: sample match and sequence rules, synthetic attack/benign fixtures, a manifest and a README that pass replay and 100% coverage out of the box.
@@ -163,6 +164,12 @@ go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
 | `version` | Print version, commit and build date |
 
 Common flags: `--rules DIR` (default: `$PREFLIGHT_DETECT_RULES`, `./rules`, or rules next to the binary), `--output FILE` to write reports to disk.
+
+### JSON report schema
+
+`scan --out json` emits a `preflight-detect.report/v1` document: `schema`, `tool`, `version`, scan counters, a `findings` array (each finding carries `rule_id`, `title`, `severity`, `description`, `evidence`, optional `tags`, `session_id`, `timestamp`, `event_ids`, full matched `events`, `false_positives` and `references`) and optional `warnings`.
+
+The schema is published at [`schemas/preflight-detect.report.v1.schema.json`](schemas/preflight-detect.report.v1.schema.json) (JSON Schema draft 2020-12), with an example report at [`schemas/examples/claude-credential-exfil.report.json`](schemas/examples/claude-credential-exfil.report.json) and compatibility notes in [`schemas/README.md`](schemas/README.md). New optional fields keep `/v1`; consumers must ignore unknown properties. `go test ./...` validates both the committed example and freshly generated scan reports against the schema.
 
 ### Exit codes
 
@@ -321,9 +328,28 @@ Inputs: `path`, `out` (`sarif` by default), `output`, `fail-on` (`high` by defau
 
 The Action is a Docker action; it uses the bundled rules by default and reads `path` relative to the repository workspace.
 
+## Verifying releases
+
+Every release publishes five archives (`linux_amd64`, `linux_arm64`, `darwin_amd64`, `darwin_arm64` `.tar.gz` and `windows_amd64` `.zip`) plus a CycloneDX 1.5 SBOM (`*.cdx.json`) for each archive. `checksums.txt` covers every archive and SBOM and is signed and attested too. This is active now, starting with `v0.4.1`: every archive, SBOM and `checksums.txt`, together with its keyless cosign bundle (`*.sigstore.json`), carries a GitHub build-provenance attestation from the release workflow.
+
+```sh
+# 1. Verify archive and SBOM checksums (run inside the directory with the downloaded assets)
+sha256sum -c checksums.txt --ignore-missing
+
+# 2. Verify the GitHub build-provenance attestation (GitHub CLI 2.49+)
+gh attestation verify <archive> --repo Amirhosseing/preflight-detect
+
+# 3. Verify the keyless cosign signature bundle
+cosign verify-blob --bundle <archive>.sigstore.json \
+  --certificate-identity "https://github.com/Amirhosseing/preflight-detect/.github/workflows/release.yml@refs/tags/<tag>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com <archive>
+```
+
+Replace `<archive>` with a downloaded asset such as `preflight-detect_0.4.1_linux_amd64.tar.gz` and `<tag>` with the release tag (for example `v0.4.1`). Each `*.cdx.json` SBOM lists every file in its archive with SHA-256 and size, and can be verified the same way as an archive (substitute `<archive>.cdx.json` and `<archive>.cdx.json.sigstore.json`, or use `checksums.txt` to verify it). The release workflow runs the attestation and signature verification itself before publishing. CodeQL (Go) and OpenSSF Scorecard run in CI on pushes to `main`, pull requests, and weekly schedules.
+
 ## Telemetry formats and privacy
 
-Supported in `v0.4.0`:
+Supported in `v0.4.1`:
 
 | Format | What is parsed | Example |
 |---|---|---|
@@ -345,6 +371,7 @@ preflight-detect/
 ├── cmd/preflight-detect/      # CLI entrypoint
 ├── internal/
 │   ├── schema/                # canonical event helpers
+│   ├── schemacheck/           # JSON Schema validator + report validation tests
 │   ├── normalize/             # Claude, Codex, OpenCode, generic + redaction
 │   ├── rules/                 # YAML loader, validation, matcher, sequence engine
 │   ├── replay/                # fixture manifest runner
@@ -355,13 +382,14 @@ preflight-detect/
 │   ├── mutate/                # deterministic bounded fixture mutation testing
 │   ├── scaffold/              # `init` starter project files
 │   └── version/
+├── schemas/                   # JSON Schema for scan JSON output + example report
 ├── rules/                     # 25 detection rules (one YAML file per rule)
 ├── fixtures/                  # attack and benign traces + manifest.yaml
 ├── docs/                      # telemetry spec, authoring, coverage, threat model
-├── scripts/                   # maintenance helpers
+├── scripts/                   # release build, SBOM generator, Action entrypoint
 ├── action.yml                 # GitHub Action
 ├── Dockerfile
-└── .github/workflows/ci.yml
+└── .github/workflows/         # CI, CodeQL, OpenSSF Scorecard and release workflows
 ```
 
 ## Development
@@ -381,7 +409,14 @@ go test ./internal/rules -run=^$ -fuzz=FuzzMatchEvent -fuzztime=30s
 go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
 ```
 
-The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion, live receiver framing/auth/limits/stateful correlation, scaffolding, mutation testing and CLI behavior/exit codes. Fuzz targets treat rule YAML and telemetry as untrusted and assert that parsing, validation and evaluation never panic and always produce JSON-serializable output.
+The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion, live receiver framing/auth/limits/stateful correlation, scaffolding, mutation testing, CLI behavior/exit codes and JSON report schema validation (`internal/schemacheck`, which validates the committed example and a freshly generated report for every fixture). Fuzz targets treat rule YAML and telemetry as untrusted and assert that parsing, validation and evaluation never panic and always produce JSON-serializable output.
+
+Release artifacts can be built and checked locally:
+
+```sh
+bash scripts/build-release.sh
+python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.4.1
+```
 
 ## Limits and roadmap
 

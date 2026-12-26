@@ -30,6 +30,17 @@ go run ./cmd/preflight-detect mutate --rules rules --fixtures fixtures --cases 3
 
 Fuzz targets live in `internal/normalize/fuzz_test.go` and `internal/rules/fuzz_test.go`; run them with `-fuzz=FuzzParseBytes`, `-fuzz=FuzzMatchEvent` or `-fuzz=FuzzRuleLoadAndEvaluate`. The opt-in live receiver (`go run ./cmd/preflight-detect serve`) is documented in [docs/live-receiver.md](docs/live-receiver.md); keep its loopback default, bearer-token requirement for non-loopback binds, body limits and no-execution properties intact when changing it.
 
+`go test ./...` includes JSON report schema validation in `internal/schemacheck`: it checks the committed example in `schemas/examples/` and freshly generated reports for every fixture against [`schemas/preflight-detect.report.v1.schema.json`](schemas/preflight-detect.report.v1.schema.json). If you change the JSON output of `scan --out json` (for example `internal/report.ScanReport` or `internal/rules.Finding`), update the schema and regenerate the example as described in [schemas/README.md](schemas/README.md).
+
+Release helper scripts are stdlib-only Python 3 and shell: `scripts/build-release.sh` cross-builds the five archives and `scripts/make-sbom.py` generates a CycloneDX 1.5 SBOM (`*.cdx.json`) per archive and rewrites `checksums.txt`. Test the SBOM generator against a built or synthetic `dist/` directory, and validate changed workflow YAML before pushing:
+
+```sh
+python3 -m py_compile scripts/make-sbom.py
+bash scripts/build-release.sh
+python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.4.1
+python3 -c "import yaml, pathlib; [yaml.safe_load(p.read_text(encoding='utf-8')) for p in pathlib.Path('.github/workflows').glob('*.yml')]"
+```
+
 ## Adding a detection
 
 1. Read [docs/detection-authoring.md](docs/detection-authoring.md).
@@ -70,8 +81,9 @@ Do not add a rule without a fixture. A rule without a fixture lowers coverage an
 
 ## Pull request checklist
 
-- [ ] `go test ./...` passes locally.
+- [ ] `go test ./...` passes locally (includes JSON report schema validation).
 - [ ] `go vet ./...` passes.
+- [ ] Changes to `scan --out json` update `schemas/preflight-detect.report.v1.schema.json` and the example report.
 - [ ] `preflight-detect test` passes.
 - [ ] `preflight-detect coverage --min-coverage 100` passes.
 - [ ] New detection has attack fixture and benign near-miss (or PR explains why not).

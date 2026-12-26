@@ -22,6 +22,12 @@ The `serve` subcommand is the only component that listens on a socket. It is opt
 
 Reports and output files may still contain sensitive evidence after pattern-based redaction. See [docs/live-receiver.md](docs/live-receiver.md) and [docs/threat-model.md](docs/threat-model.md).
 
+## Release artifact verification
+
+Release assets carry a CycloneDX 1.5 SBOM (`*.cdx.json`) per archive, GitHub build-provenance attestations, and keyless Sigstore cosign bundles (`*.sigstore.json`); `checksums.txt` covers every archive and SBOM. The release workflow verifies provenance and signatures before publishing, and CodeQL and OpenSSF Scorecard run in CI.
+
+Verify downloaded assets with `sha256sum -c checksums.txt --ignore-missing`, `gh attestation verify <archive> --repo Amirhosseing/preflight-detect`, and `cosign verify-blob --bundle <archive>.sigstore.json --certificate-identity "https://github.com/Amirhosseing/preflight-detect/.github/workflows/release.yml@refs/tags/<tag>" --certificate-oidc-issuer https://token.actions.githubusercontent.com <archive>`. See [Verifying releases](README.md#verifying-releases) for details.
+
 ## Reporting a vulnerability
 
 Please **do not open a public issue** for security vulnerabilities.
