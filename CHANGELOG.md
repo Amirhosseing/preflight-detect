@@ -32,6 +32,7 @@ All notable changes to Preflight Detect are documented here. The format follows 
 ### Fixed
 
 - `serve` now caps decoded protobuf nesting depth for `AnyValue` arrays/key-value lists (previously the depth guard was not threaded through recursive `AnyValue`/`KeyValue` decoding).
+- File tailing reads each poll chunk and closes the file before evaluating lines, so rotation/truncation by other processes is not blocked while findings are written (notably on Windows); rotation tests retry renames for the same reason.
 
 ### Known limitations
 

@@ -140,36 +140,52 @@ func (h *Handler) pollTail(ctx context.Context, st *tailState, stderr io.Writer)
 	if info.Size() == st.offset {
 		return
 	}
-	f, err := os.Open(st.path)
-	if err != nil {
-		fmt.Fprintf(stderr, "preflight-detect: tail %s: open: %v\n", st.path, err)
+	chunk, rerr := readTailChunk(st.path, st.offset, info.Size())
+	if rerr != nil {
+		fmt.Fprintf(stderr, "preflight-detect: tail %s: %v\n", st.path, rerr)
 		return
+	}
+	if len(chunk) == 0 {
+		return
+	}
+	st.offset += int64(len(chunk))
+	// readTailChunk has closed the file, so line evaluation (which may be
+	// slow) never holds the file open. This keeps rotation/truncation by
+	// other writers possible on Windows too.
+	lines := h.consumeTailChunk(ctx, st, chunk, stderr)
+	if lines >= DefaultTailMaxLines {
+		// Remainder stays buffered and is evaluated on the next poll.
+		return
+	}
+}
+
+// readTailChunk opens path, seeks to offset, reads at most
+// DefaultTailMaxChunkBytes or the bytes available up to size, and closes the
+// file before returning. The file is never held open while lines are
+// evaluated, minimizing the window in which another process rotating the file
+// could collide with the reader (notably on Windows).
+func readTailChunk(path string, offset, size int64) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open: %w", err)
 	}
 	defer f.Close()
-	if _, err := f.Seek(st.offset, io.SeekStart); err != nil {
-		fmt.Fprintf(stderr, "preflight-detect: tail %s: seek: %v\n", st.path, err)
-		return
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return nil, fmt.Errorf("seek: %w", err)
 	}
-	toRead := info.Size() - st.offset
+	toRead := size - offset
+	if toRead <= 0 {
+		return nil, nil
+	}
 	if toRead > DefaultTailMaxChunkBytes {
 		toRead = DefaultTailMaxChunkBytes
 	}
 	chunk := make([]byte, toRead)
 	n, rerr := io.ReadFull(f, chunk)
 	if rerr != nil && !errors.Is(rerr, io.EOF) && !errors.Is(rerr, io.ErrUnexpectedEOF) {
-		fmt.Fprintf(stderr, "preflight-detect: tail %s: read: %v\n", st.path, rerr)
-		return
+		return nil, fmt.Errorf("read: %w", rerr)
 	}
-	chunk = chunk[:n]
-	st.offset += int64(n)
-	if n == 0 {
-		return
-	}
-	lines := h.consumeTailChunk(ctx, st, chunk, stderr)
-	if lines >= DefaultTailMaxLines {
-		// Remainder stays buffered and is evaluated on the next poll.
-		return
-	}
+	return chunk[:n], nil
 }
 
 // consumeTailChunk splits chunk into complete lines, keeps any trailing

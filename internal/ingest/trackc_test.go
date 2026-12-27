@@ -935,9 +935,19 @@ func TestTailHandlesTruncationAndRotation(t *testing.T) {
 	}
 
 	// Rotation: rename the old file away and create a new file at the path.
+	// On Windows a rename can briefly fail while the tailer has the file open
+	// for a read; retry for a short window.
 	rotated := tailPath + ".1"
-	if err := os.Rename(tailPath, rotated); err != nil {
-		t.Fatal(err)
+	var renameErr error
+	for i := 0; i < 40; i++ {
+		renameErr = os.Rename(tailPath, rotated)
+		if renameErr == nil {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if renameErr != nil {
+		t.Fatalf("rotate rename: %v", renameErr)
 	}
 	if err := os.WriteFile(tailPath, []byte(`{"event.type":"command","event.session_id":"s1","command.text":"echo rotated"}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -948,7 +958,7 @@ func TestTailHandlesTruncationAndRotation(t *testing.T) {
 	}
 	// The renamed file is no longer followed.
 	appendFile(t, rotated, `{"event.type":"command","event.session_id":"s1","command.text":"echo old-should-not-appear"}`+"\n")
-	time.Sleep(120 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
 	if strings.Contains(strings.Join(readLines(t, eventsPath), "\n"), "old-should-not-appear") {
 		t.Errorf("old rotated file was still followed")
 	}
