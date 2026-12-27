@@ -1,7 +1,7 @@
 class PreflightDetect < Formula
   desc "Offline, testable detections for AI agents and MCP"
   homepage "https://github.com/Amirhosseing/preflight-detect"
-  version "0.4.1"
+  version "0.5.0"
   license "Apache-2.0"
 
   livecheck do
@@ -11,21 +11,21 @@ class PreflightDetect < Formula
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_darwin_arm64.tar.gz"
-      sha256 "d45dc4a028077c0a2b7c0cafa98f4c7148b8c790ac4c1f89487af044c0ddca65"
+      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.5.0/preflight-detect_0.5.0_darwin_arm64.tar.gz"
+      sha256 "559e1b82dc22ae834881e4c1c67fc9e300fb5b74d44f5f8ef5a9f2ea1fa94a8b"
     else
-      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_darwin_amd64.tar.gz"
-      sha256 "4ac65186c84d3ff6229d966dd7d0cd303113623c3c7385c675892434409a89fa"
+      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.5.0/preflight-detect_0.5.0_darwin_amd64.tar.gz"
+      sha256 "826f2fc9b3e070b745475917ec285a33cf778c90fadfe0e18d4a7d2b71bd5a40"
     end
   end
 
   on_linux do
     if Hardware::CPU.arm?
-      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_linux_arm64.tar.gz"
-      sha256 "4bddcfaffd6de4161f7470757665d3adb710b46194ca185ae8006cd412894462"
+      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.5.0/preflight-detect_0.5.0_linux_arm64.tar.gz"
+      sha256 "ea8e45e0dd3b2304ec127a9a8e20d738588cb5c7d5c025d4c9b6ebe1555001bc"
     else
-      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_linux_amd64.tar.gz"
-      sha256 "22303824541dab19bbaf44f9d51179dcb8052dc315ca940371f9850952c7a9aa"
+      url "https://github.com/Amirhosseing/preflight-detect/releases/download/v0.5.0/preflight-detect_0.5.0_linux_amd64.tar.gz"
+      sha256 "ac4e9240ac412126359ec996abb7c16ba3aa10589207e745a50ec7a7ebbd0d7d"
     end
   end
 
@@ -35,7 +35,7 @@ class PreflightDetect < Formula
 
   test do
     output = shell_output("#{bin}/preflight-detect version")
-    assert_match "0.4.1 (commit ", output
+    assert_match "0.5.0 (commit ", output
     assert_match(/built \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\)$/, output)
   end
 end

@@ -2,7 +2,7 @@
 # InstallerUrl, NestedInstallerFiles and InstallerSha256 from checksums.txt via
 # scripts/update_packaging.py. Submission to the winget repository is manual.
 PackageIdentifier: Amirhosseing.PreflightDetect
-PackageVersion: 0.4.1
+PackageVersion: 0.5.0
 PackageLocale: en-US
 Publisher: Amirhosseing
 PublisherUrl: https://github.com/Amirhosseing
@@ -33,9 +33,9 @@ Installers:
     InstallerType: zip
     NestedInstallerType: portable
     NestedInstallerFiles:
-      - RelativeFilePath: preflight-detect_0.4.1_windows_amd64/preflight-detect.exe
+      - RelativeFilePath: preflight-detect_0.5.0_windows_amd64/preflight-detect.exe
         PortableCommandAlias: preflight-detect
-    InstallerUrl: https://github.com/Amirhosseing/preflight-detect/releases/download/v0.4.1/preflight-detect_0.4.1_windows_amd64.zip
-    InstallerSha256: a31c8c5bba0d951a6185d82a2ac9ab685defa8c8bfb7fd0ed6c48cf0b3cc429d
+    InstallerUrl: https://github.com/Amirhosseing/preflight-detect/releases/download/v0.5.0/preflight-detect_0.5.0_windows_amd64.zip
+    InstallerSha256: 856d73b7d1853134def1e80e9d08d27d561cb8476dff162fc129b7ea7eac958a
 ManifestType: singleton
 ManifestVersion: 1.6.0
