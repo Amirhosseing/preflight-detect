@@ -2,17 +2,44 @@
 
 All notable changes to Preflight Detect are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-27
+
+### Added
+
+- **SIEM conversion export for every built-in rule (Sigma, KQL, Splunk SPL):**
+  - `preflight-detect convert --rules DIR --to sigma|kql|splunk [--out FILE|DIR] [--rule ID]` (the previous `--format`/`--output` flags remain as aliases). Output is deterministic. `--out FILE` writes one stream; `--out DIR` (an existing directory, a path ending in a separator, or an extension-less path) writes one file per rule (`PD-001.yml`, `PD-001.kql`, `PD-001.spl`) and a sequence rule's Sigma file contains multiple YAML documents.
+  - **Sigma:** YAML documents with `title`, deterministic `id` (UUIDv5-style hash of the native ID), `status: experimental`, `description`, `logsource` (`product`/`category`), `detection`, `level`, `tags` (ATT&CK/ATLAS), `falsepositives`, `references` and `x-preflight-detect-rule`. Canonical dotted fields are mapped to Sigma-safe underscore field names (`command.text` → `command_text`, with modifiers such as `|re`, `|contains`, `|cased`). Negated conditions become a `filter` selection excluded by `condition: selection and not filter`. Sequence rules become one stage document per stage (each with its own deterministic ID) plus a Sigma `correlation` document of type `temporal_ordered` with `group-by` and `timespan`.
+  - **KQL:** Microsoft Sentinel-style query text per rule with a header comment, `// column map` comment listing each canonical field → column name, `AgentTelemetry | where ...` clauses (`and` for `match`, `or` for `any_of`), and for sequence rules `let stage_N = ...` queries joined with `kind=inner` plus ordering and window predicates.
+  - **Splunk SPL:** `search index=agent_telemetry ...` with field comparisons (`=`, `=*...*`, `match(...)`, `cidr`, etc.) and, for sequence rules, stage-condition comments plus a `| transaction <group_by> maxspan=<within> startswith=<stage 1> endswith=<last stage>` pipeline.
+  - All 25 built-in rules convert for all three targets (`skipped: 0`); rules with unsupported condition shapes are still reported as skipped with a reason. Tests parse every Sigma document as YAML and assert converted count equals rule count.
+  - **Documented limits:** field mapping is heuristic (canonical dotted fields are kept for KQL/Splunk and underscore-normalized for Sigma; table/index names are placeholders); generated queries are **not validated against a live SIEM**, and correlation semantics are approximations (Sigma `temporal_ordered`, KQL inner joins, Splunk `transaction`) that must be reviewed before deployment. See [README.md](README.md#siem-conversion).
+- **OTLP/HTTP protobuf ingestion for `serve`:** `POST /v1/traces`, `/v1/logs` and `/v1/metrics` accept `Content-Type: application/x-protobuf` bodies. A minimal stdlib-only protobuf wire decoder (`internal/ingest/proto.go`) decodes the OTLP trace/log/metric subset (ResourceSpans/ScopeSpans/Span with events, status and attributes; ResourceLogs/ScopeLogs/LogRecord with body and attributes; ResourceMetrics/ScopeMetrics/Metric with Gauge/Sum data points) into the same JSON shape consumed by the existing OTLP normalizer. Bounded by `--max-body-bytes`, a nesting-depth guard, and span/log/metric/attribute count caps. No new Go dependencies.
+- **OTLP metrics endpoint:** `POST /v1/metrics` accepts OTLP JSON and protobuf metrics, returns the standard `preflight-detect.ingest/v1` response with `signal: "metrics"`, `events: 0`, `findings: []` and bounded summary `warnings` (data-point/metric counts, summed counters, and highlighted tool/GenAI and error-related metric names). Metrics are **not evaluated by detection rules** and never touch the stateful event buffer.
+- **OTLP/gRPC is not implemented:** `serve --grpc-listen` fails closed at startup with `gRPC transport requires the optional grpc build` and exit code `1`; OTLP/gRPC is documented as roadmap.
+- **TLS for `serve`:** `--tls-cert` and `--tls-key` (both required together, otherwise startup fails with `invalid TLS configuration: --tls-cert and --tls-key must both be provided`). TLS 1.2 is the minimum version; when TLS is configured the listener is TLS-only and plaintext HTTP requests are refused; responses carry `Strict-Transport-Security: max-age=31536000`.
+- **Token-bucket rate limiting for `serve`:** `--rate-limit N` (requests per second, burst `N`; `0` disables). Applied to ingest endpoints (`/v1/traces`, `/v1/logs`, `/v1/metrics`) after authentication; when exhausted the receiver returns `429` with `Retry-After` (seconds, ≥1). `/healthz` is never rate limited. `stats` gains a `rate_limited` counter.
+- **File tailing for `serve`:** repeatable `--tail FILE` follows JSONL and OTLP-JSON files with polling (`--tail-interval`, default `1s`). Appended complete lines are normalized (auto-detected per line) and evaluated through the same rule engine, state buffer and `--out-dir` persistence as HTTP requests. Initial file content is skipped (`tail -f` semantics). Truncation (`size < offset`) and rotation (file identity changes via `os.SameFile`) are detected and restart at offset 0; a missing file is waited for; partial lines are buffered across polls; single lines above 1 MiB are skipped with a warning; reads and evaluated lines are bounded per poll (4 MiB / 4096 lines). Polling only — no inotify/kqueue/Windows file-change APIs. Covered by tests that append to a temp file during the run (including truncation, rotation, oversized lines, cross-line sequence correlation and graceful shutdown).
+- **Tests:** unit and CLI tests for all of the above (`internal/backend`, `internal/ingest/trackc_test.go`, `cmd/preflight-detect/trackc_cli_test.go`), including a synthetic protobuf encoder used to build trace/log/metric messages, TLS via `httptest`-style self-signed certificates, 429/`Retry-After` behaviour, and file tailing with a short interval.
 
 ### Changed
 
 - **Distribution packaging:** added a Homebrew formula (`Formula/preflight-detect.rb`), a Scoop manifest (`bucket/preflight-detect.json`) and a winget singleton manifest (`packaging/winget/Amirhosseing.PreflightDetect.yaml`) for v0.4.1, plus `scripts/update_packaging.py` to refresh versions, URLs and SHA-256 hashes from `checksums.txt`. After publishing a release, the release workflow commits refreshed manifests back to `main`; winget catalog submission remains manual.
+- `serve` startup log now reports the scheme (`http`/`https`), `otlp=http-json+protobuf`, `tls`, `auth` and `rate-limit`; the shutdown summary also reports rate-limited request count.
+- `convert` now converts sequence rules and combined negated conditions for all three backends instead of skipping them; Sigma field names are underscore-normalized.
+- Version bumped to `0.5.0` (binary, Dockerfile default, release script default and docs).
+- README, `SECURITY.md`, `CONTRIBUTING.md`, `docs/live-receiver.md`, `docs/telemetry-spec.md` and `docs/threat-model.md` updated for conversion limits, OTLP/HTTP protobuf, metrics, TLS, rate limiting, file tailing, gRPC roadmap and updated security posture.
 
-### Planned
+### Fixed
 
-- KQL/Splunk sequence correlation conversion.
-- OTLP gRPC/metrics receiver modes.
-- Additional harness normalizers and real-world benign-corpus contributions.
+- `serve` now caps decoded protobuf nesting depth for `AnyValue` arrays/key-value lists (previously the depth guard was not threaded through recursive `AnyValue`/`KeyValue` decoding).
+
+### Known limitations
+
+- OTLP/gRPC is not implemented (roadmap); OTLP/HTTP JSON and protobuf are supported for traces, logs and metrics.
+- Metrics are summarized, not evaluated by rules.
+- File tailing is polling-based, not inotify-based, and has no Windows-specific tailing optimizations.
+- Generated Sigma/KQL/Splunk queries are heuristic, not validated against a live SIEM, and sequence correlation is approximated per backend.
+- `serve` remains an evaluation receiver, not a hardened internet-facing service: TLS and rate limiting are now built in, but there is still no durable queue, multi-tenant isolation or persistent state across restarts.
 
 ## [0.4.1] - 2026-12-26
 
@@ -103,7 +130,8 @@ Initial alpha release.
 - Sequence rules and combined negated-regex conditions are skipped by converters rather than approximated.
 - Sigma export uses custom canonical dotted field names; SIEM field extraction/mapping is deployment-specific.
 
-[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/Amirhosseing/preflight-detect/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/Amirhosseing/preflight-detect/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.4.0
 [0.3.0]: https://github.com/Amirhosseing/preflight-detect/releases/tag/v0.3.0

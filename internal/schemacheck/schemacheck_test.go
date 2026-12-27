@@ -81,7 +81,7 @@ func TestFreshScanReportsMatchSchema(t *testing.T) {
 			if err != nil {
 				t.Fatalf("normalize: %v", err)
 			}
-			rep := report.BuildScan(rs, nres, rs.Evaluate(nres.Events), "0.4.1")
+			rep := report.BuildScan(rs, nres, rs.Evaluate(nres.Events), "0.5.0")
 			out, err := report.RenderScanJSON(rep)
 			if err != nil {
 				t.Fatalf("render: %v", err)
@@ -93,7 +93,7 @@ func TestFreshScanReportsMatchSchema(t *testing.T) {
 	}
 
 	// A clean scan emits an empty findings array and no warnings key.
-	empty := report.BuildScan(rs, normalize.Result{}, nil, "0.4.1")
+	empty := report.BuildScan(rs, normalize.Result{}, nil, "0.5.0")
 	out, err := report.RenderScanJSON(empty)
 	if err != nil {
 		t.Fatalf("render empty: %v", err)

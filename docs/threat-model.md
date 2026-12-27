@@ -20,7 +20,7 @@ Preflight Detect is an offline analyzer for untrusted agent telemetry. This docu
              Reports leaving the machine (CI artifacts, code scanning, tickets, chat)
 ```
 
-The offline commands (`scan`, `test`, `coverage`, `rules`, `explain`, `convert`, `normalize`, `doctor`, `init`, `mutate`, `version`) never open a socket. The opt-in `serve` command adds one explicit HTTP listener for OTLP JSON and is covered separately below.
+The offline commands (`scan`, `test`, `coverage`, `rules`, `explain`, `convert`, `normalize`, `doctor`, `init`, `mutate`, `version`) never open a socket. The opt-in `serve` command adds one explicit HTTP (or HTTPS) listener for OTLP/HTTP JSON and protobuf (plus an optional polling tailer for local files) and is covered separately below.
 
 Trust boundaries:
 
@@ -57,7 +57,7 @@ Trust boundaries:
 | Secret literals in outputs | Built-in redactor before reports |
 | Oversized input exhausting memory/CPU | File-size skip limit (64 MiB), per-field clipping (8 KiB), bounded regex quantifiers |
 | Malformed telemetry aborting a scan | Per-line skip + warning; scan continues |
-| Unauthorized or remote ingestion into the live receiver | `serve` binds `127.0.0.1:4318` by default; non-loopback binds are refused at startup unless `--token-file` or `PREFLIGHT_DETECT_TOKEN` supplies a bearer token; token checked in constant time; `/healthz` exposes only status |
+| Unauthorized or remote ingestion into the live receiver | `serve` binds `127.0.0.1:4318` by default; non-loopback binds are refused at startup unless `--token-file` or `PREFLIGHT_DETECT_TOKEN` supplies a bearer token; token checked in constant time before the rate limiter; `/healthz` exposes only status; optional TLS 1.2+ (`--tls-cert`/`--tls-key`, plaintext refused, HSTS) and optional token-bucket rate limiting (`--rate-limit`, `429` + `Retry-After`, `/healthz` exempt) |
 | Oversized, slow or malformed HTTP requests | `--max-body-bytes` cap (default 4 MiB, `413`), 64 KiB header cap, read-header/read/write/idle timeouts, strict path/signal/root validation (`400`/`404`/`405`), request bodies never echoed |
 | Unbounded memory from cross-request correlation | `--stateful` buffer bounded by `--state-buffer` events and `--retention`; findings emitted only for the current request; `--stateful=false` disables buffering |
 
@@ -94,7 +94,7 @@ Trust boundaries:
 | PII/secrets in reports | Default redaction; treat reports as sensitive; avoid uploading traces or reports to public CI artifacts if prompts may contain proprietary data. |
 | Prompt injection inside traces affecting an LLM | Preflight Detect does not use an LLM, so trace content cannot steer the analyzer. |
 | Spoofed or incomplete telemetry | Findings are only as good as the logs; absence of a finding does not prove absence of behavior. |
-| Untrusted HTTP clients reaching `serve` | Loopback default; startup refuses non-loopback without a token; bearer auth on data endpoints; body/header/timeout limits; no TLS/rate limiting, so terminate TLS and restrict access with a local reverse proxy if exposed beyond loopback. |
+| Untrusted HTTP clients reaching `serve` | Loopback default; startup refuses non-loopback without a token; bearer auth on data endpoints; body/header/timeout limits; bounded protobuf decoding (depth and count caps); optional TLS 1.2+ and optional per-process token-bucket rate limiting. TLS and rate limiting are off by default and there is no durable queue or multi-tenant isolation, so keep the receiver on loopback or behind an authenticating TLS proxy if exposed. |
 | Malicious or pathologically nested rule YAML | Rules are trusted configuration; CI fuzz targets (`FuzzRuleLoadAndEvaluate`) and bounded schema validation guard against panics, but do not load untrusted rule bundles. |
 | Mutation/fuzz resource use | `mutate --cases` is bounded (max 10000) with fixed mutation families and a growth cap; fuzz targets run only under `go test -fuzz` with the Go fuzzer's own limits. |
 
@@ -104,7 +104,7 @@ Trust boundaries:
 - **CI:** scan exported traces in a job with read-only repository permissions. Do not grant the detection job cloud or write-scope tokens. Upload SARIF only to the intended code-scanning target.
 - **Incident response:** take a copy/hash of the original evidence first; run with `--no-redact` only inside a controlled case environment; store reports according to incident-handling policy.
 - **Third-party rules:** review before use; pin rule directories by commit; run `preflight-detect test` against their fixtures.
-- **Air-gapped environments:** build from a pinned module cache or vendor dependencies; the binary needs no network. Do not run `serve` unless live OTLP JSON ingestion is wanted; if used, keep it on loopback or behind an authenticating TLS proxy and store `--out-dir` files with report-level sensitivity.
+- **Air-gapped environments:** build from a pinned module cache or vendor dependencies; the binary needs no network. Do not run `serve` unless live OTLP/HTTP ingestion (or `--tail` file following) is wanted; if used, keep it on loopback or behind TLS with a token, and store `--out-dir` files with report-level sensitivity. Tailed files and generated Sigma/KQL/Splunk conversions should be reviewed before use: conversions are heuristic and not validated against a live SIEM.
 
 ## Reporting security issues
 

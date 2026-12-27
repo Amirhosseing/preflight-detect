@@ -23,7 +23,7 @@ func runCLI(t *testing.T, args ...string) (int, string, string) {
 
 func TestVersionAndHelp(t *testing.T) {
 	code, out, _ := runCLI(t, "version")
-	if code != 0 || !strings.Contains(out, "0.4.1") {
+	if code != 0 || !strings.Contains(out, "0.5.0") {
 		t.Fatalf("version: code=%d out=%q", code, out)
 	}
 	code, out, _ = runCLI(t, "help")

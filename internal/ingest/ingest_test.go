@@ -284,7 +284,10 @@ func TestRequestValidationAndRouting(t *testing.T) {
 		want   int
 	}{
 		{"healthz", http.MethodGet, "/healthz", "", http.StatusOK},
-		{"not found", http.MethodPost, "/v1/metrics", "{}", http.StatusNotFound},
+		{"not found", http.MethodPost, "/v1/unknown", "{}", http.StatusNotFound},
+		{"metrics empty object", http.MethodPost, "/v1/metrics", "{}", http.StatusBadRequest},
+		{"metrics invalid json", http.MethodPost, "/v1/metrics", "{not json", http.StatusBadRequest},
+		{"metrics get", http.MethodGet, "/v1/metrics", "", http.StatusMethodNotAllowed},
 		{"get traces", http.MethodGet, "/v1/traces", "", http.StatusMethodNotAllowed},
 		{"empty body", http.MethodPost, "/v1/traces", "", http.StatusBadRequest},
 		{"invalid json", http.MethodPost, "/v1/traces", "{not json", http.StatusBadRequest},

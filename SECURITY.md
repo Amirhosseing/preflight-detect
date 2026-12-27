@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 0.4.x | Yes (alpha) |
-| 0.3.x and earlier | No |
+| 0.5.x | Yes (alpha) |
+| 0.4.x and earlier | No |
 
 Preflight Detect is alpha software. Security fixes are applied to the latest release and `main`.
 
@@ -15,10 +15,15 @@ The `serve` subcommand is the only component that listens on a socket. It is opt
 
 - Binds `127.0.0.1:4318` by default (loopback only).
 - Refuses any non-loopback listen address unless a bearer token is supplied via `--token-file` or `PREFLIGHT_DETECT_TOKEN`; the token is compared in constant time and never logged.
-- When a token is configured it is required on every `/v1/traces` and `/v1/logs` request; `/healthz` only returns `{"status":"ok"}`.
+- When a token is configured it is required on every `/v1/traces`, `/v1/logs` and `/v1/metrics` request; `/healthz` only returns `{"status":"ok"}`. Authentication is evaluated before the rate limiter.
+- Accepts OTLP/HTTP JSON and OTLP/HTTP protobuf (`Content-Type: application/x-protobuf`) through a stdlib-only protobuf decoder with bounded nesting depth (16) and count caps (5000 spans/logs/metrics, 50 000 metric data points, 512 attributes/events per record).
 - Caps request bodies (`--max-body-bytes`, default 4 MiB) and headers (64 KiB), sets read-header/read/write/idle timeouts, and bounds optional cross-request state (`--state-buffer`, `--retention`).
+- Optional TLS 1.2+ with `--tls-cert`/`--tls-key` (both required; plaintext HTTP is refused on the TLS listener; `Strict-Transport-Security: max-age=31536000` is sent on every response when TLS is configured).
+- Optional per-process, in-memory token-bucket rate limiting with `--rate-limit N` on ingest endpoints (`429` + `Retry-After`; `/healthz` exempt; disabled by default).
+- Optional polling file tailing with repeatable `--tail FILE` (`--tail-interval`, default 1s; polling only, initial content skipped, truncation/rotation handled, bounded per-poll reads/lines and 1 MiB max line length). Tailed lines are evaluated through the same bounded rule engine and `--out-dir` persistence as HTTP requests.
 - Never executes ingested data; runs the same redaction and clipping as `scan` before evaluation and before writing optional `--out-dir` files (mode `0600`).
-- Has no TLS termination, rate limiting, durable queue or multi-tenant isolation. Expose it beyond loopback only behind a local reverse proxy that terminates TLS and enforces access control.
+- Metrics requests (`POST /v1/metrics`) are summarized in bounded `warnings` and are not evaluated by rules (`events: 0`).
+- OTLP/gRPC is not implemented: `serve --grpc-listen` fails closed with exit code `1` and a clear message. Still no durable queue, multi-tenant isolation, external rate-limit store or persistent state; TLS and rate limiting are off by default, so keep the receiver on loopback or behind an authenticating TLS proxy when exposed.
 
 Reports and output files may still contain sensitive evidence after pattern-based redaction. See [docs/live-receiver.md](docs/live-receiver.md) and [docs/threat-model.md](docs/threat-model.md).
 

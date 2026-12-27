@@ -2,8 +2,8 @@
 """Update Preflight Detect Homebrew, Scoop and winget manifests from checksums.txt.
 
 Usage:
-  python3 scripts/update_packaging.py --version 0.4.1 --checksums dist/checksums.txt
-  python3 scripts/update_packaging.py --version 0.4.1 --checksums checksums.txt --repo . --check
+  python3 scripts/update_packaging.py --version 0.5.0 --checksums dist/checksums.txt
+  python3 scripts/update_packaging.py --version 0.5.0 --checksums checksums.txt --repo . --check
 """
 
 from __future__ import annotations

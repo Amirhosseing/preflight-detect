@@ -18,7 +18,7 @@ It is the detection layer of the [Preflight](https://github.com/Amirhosseing/pre
 ```text
 $ preflight-detect scan fixtures/attacks/claude-credential-exfil.jsonl --fail-on none
 
-Preflight Detect 0.4.1
+Preflight Detect 0.5.0
 ──────────────────────────────────────────────────────────────────────
 Files scanned: 1   Events: 8   Sessions: 1   Rules: 25
 Redactions applied: 1
@@ -32,7 +32,7 @@ Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
 
 ## Project status
 
-**Alpha (`v0.4.1`).** The CLI, normalizers, rule engine, replay harness, converters, project scaffolder, mutation tester and opt-in live OTLP JSON receiver are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today, plus an opt-in loopback OTLP JSON receiver (`serve`) for evaluating agent telemetry as it arrives.
+**Alpha (`v0.5.0`).** The CLI, normalizers, rule engine, replay harness, converters, project scaffolder, mutation tester and opt-in live OTLP/HTTP receiver are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today, plus an opt-in loopback OTLP/HTTP receiver (`serve`, JSON + protobuf, optional TLS/rate limiting/file tailing) for evaluating agent telemetry as it arrives.
 
 Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
 
@@ -44,8 +44,8 @@ Read [docs/threat-model.md](docs/threat-model.md) before relying on it for inves
 - **Reports coverage** by rule, severity, ATT&CK technique and ATLAS technique (`coverage`).
 - **Redacts common secret literals by default** before events reach detectors, reports or JSON output.
 - **Exports reports** as text, JSON, SARIF 2.1.0, OCSF 1.3 Detection Finding events, Markdown and self-contained HTML. The JSON report schema (`preflight-detect.report/v1`) is published as a draft 2020-12 JSON Schema in [`schemas/`](schemas/README.md) and validated in `go test ./...`.
-- **Converts native rules** to Sigma-style YAML, KQL and Splunk SPL where the semantics can be represented losslessly; unsupported rules are explicitly skipped and listed.
-- **Evaluates live OTLP JSON (opt-in)** through `serve`: loopback-bound by default, bearer-token protected for any non-loopback bind, body-limited, timeout-bounded, and stateful across requests within a bounded event buffer. See [docs/live-receiver.md](docs/live-receiver.md).
+- **Converts the full catalog** to Sigma YAML documents (with `temporal_ordered` correlations for sequence rules), Microsoft Sentinel-style KQL and Splunk SPL; field mapping is heuristic and output is not validated against a live SIEM (see [SIEM conversion](#siem-conversion)).
+- **Evaluates live OTLP/HTTP telemetry (opt-in)** through `serve`: traces and logs over JSON or protobuf, metrics summarized (not rule-evaluated), optional TLS 1.2+, token-bucket rate limiting and polling file tailing (`--tail`); loopback-bound by default, bearer-token protected for any non-loopback bind, body-limited, timeout-bounded, and stateful across requests within a bounded event buffer. OTLP/gRPC is not implemented (`--grpc-listen` fails closed). See [docs/live-receiver.md](docs/live-receiver.md).
 - **Scaffolds a starter project** with `init`: sample match and sequence rules, synthetic attack/benign fixtures, a manifest and a README that pass replay and 100% coverage out of the box.
 - **Mutation-tests detections** with `mutate`: deterministic, bounded mutations of fixtures assert no panics, stable outputs, and no false "clean" regressions on whitespace-only changes. Go fuzz targets cover rule loading/evaluation and every parser.
 - **Runs offline by default** with no network calls, no LLM, no telemetry and no execution of untrusted configurations. The only listener is the explicit `serve` subcommand.
@@ -127,9 +127,9 @@ Codex stores rollouts under `~/.codex/sessions/YYYY/MM/DD/`:
 ./bin/preflight-detect scan otlp-traces.json --format otlp --out json --fail-on high
 ```
 
-### Live OTLP JSON receiver (opt-in)
+### Live OTLP/HTTP receiver (opt-in)
 
-`serve` accepts OTLP JSON trace exports on `POST /v1/traces` and log exports on `POST /v1/logs`, evaluates the configured rules, responds with findings as JSON and optionally appends `events.jsonl` and `findings.jsonl` to `--out-dir`.
+`serve` accepts OTLP trace exports on `POST /v1/traces`, log exports on `POST /v1/logs` and metric exports on `POST /v1/metrics` — as OTLP/HTTP JSON or protobuf (`Content-Type: application/x-protobuf`). Traces and logs are normalized and evaluated against the configured rules; metrics are summarized in `warnings` and return `events: 0` (metrics are not evaluated by rules). Responses are JSON findings, and `--out-dir` optionally appends `events.jsonl` and `findings.jsonl`.
 
 ```sh
 # Loopback only (127.0.0.1:4318 by default): no token required
@@ -145,7 +145,25 @@ printf '%s' "$MY_TOKEN" > token.txt   # keep this file private
 ./bin/preflight-detect serve --listen 0.0.0.0:4318 --token-file token.txt --out-dir ./out
 ```
 
-Response JSON uses schema `preflight-detect.ingest/v1` with `events`, `findings`, `warnings` and `threshold_met`. The server never executes ingested data. Defaults: 4 MiB request-body cap, 8 KiB per-field text clip, secret redaction on, 5s/15s/30s read-header/read/write timeouts, 2048-event state buffer with a 30-minute retention window across requests (`--stateful=false` disables cross-request correlation). A `GET /healthz` endpoint returns `{"status":"ok"}`. On SIGINT/SIGTERM the server drains in-flight requests and exits `2` if any finding met `--fail-on` (default `high`) during its lifetime, otherwise `0`. Full details are in [docs/live-receiver.md](docs/live-receiver.md).
+Response JSON uses schema `preflight-detect.ingest/v1` with `events`, `findings`, `warnings` and `threshold_met`. The server never executes ingested data. Defaults: 4 MiB request-body cap, 8 KiB per-field text clip, secret redaction on, 5s/15s/30s read-header/read/write timeouts, 2048-event state buffer with a 30-minute retention window across requests (`--stateful=false` disables cross-request correlation). A `GET /healthz` endpoint returns `{"status":"ok"}`. On SIGINT/SIGTERM the server drains in-flight requests and exits `2` if any finding met `--fail-on` (default `high`) during its lifetime, otherwise `0`.
+
+Optional hardening and streaming:
+
+```sh
+# TLS 1.2+ (both flags required; plaintext is refused on the TLS listener; HSTS is sent)
+./bin/preflight-detect serve --tls-cert cert.pem --tls-key key.pem
+
+# Token-bucket rate limit on ingest endpoints: 429 + Retry-After when exhausted; /healthz exempt
+./bin/preflight-detect serve --rate-limit 20
+
+# Follow JSONL / OTLP-JSON files (repeatable) and evaluate appended lines; polling, not inotify
+./bin/preflight-detect serve --tail ~/.claude/projects/session.jsonl --tail-interval 500ms --out-dir ./out
+
+# OTLP/gRPC is NOT implemented: --grpc-listen fails closed with a clear message (roadmap)
+./bin/preflight-detect serve --grpc-listen 127.0.0.1:4317   # exit 1: gRPC transport requires the optional grpc build
+```
+
+Full details, limits and the gRPC roadmap are in [docs/live-receiver.md](docs/live-receiver.md).
 
 ### Scaffold a project and mutation-test rules
 
@@ -174,10 +192,10 @@ go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
 | `coverage` | Report rule, severity, ATT&CK and ATLAS coverage from fixtures |
 | `rules` | List loaded rules with severity, status and matching mode |
 | `explain <rule-id>` | Show a rule's logic, tags, benign causes and references |
-| `convert --format sigma\|kql\|splunk` | Convert single-event rules to SIEM formats |
+| `convert --to sigma\|kql\|splunk [--out FILE\|DIR] [--rule ID]` | Convert the catalog (or one rule) to Sigma YAML, KQL or Splunk SPL; `--out DIR` writes one file per rule |
 | `normalize <paths...>` | Emit canonical `preflight-detect.event/v1` JSONL |
 | `doctor` | Validate rules and fixtures and print a local health summary |
-| `serve` | Opt-in live OTLP JSON receiver (`/v1/traces`, `/v1/logs`) on `127.0.0.1:4318` by default |
+| `serve` | Opt-in live OTLP/HTTP receiver (JSON + protobuf; `/v1/traces`, `/v1/logs`, `/v1/metrics`), TLS, rate limiting and `--tail` file tailing; `127.0.0.1:4318` by default |
 | `init [dir]` | Scaffold a starter project with sample rules, attack/benign fixtures, manifest and README (`--force` to overwrite) |
 | `mutate` | Deterministic bounded mutation testing of fixtures for crashes, instability and false-clean regressions |
 | `version` | Print version, commit and build date |
@@ -304,18 +322,33 @@ If you add a detection: add an attack fixture that proves it fires and, unless i
 ## SIEM conversion
 
 ```sh
-preflight-detect convert --format sigma --rule PD-019
-preflight-detect convert --format kql --output dist/rules.kql
-preflight-detect convert --format splunk --output dist/rules.spl
+preflight-detect convert --to sigma --rule PD-019                 # one rule to stdout
+preflight-detect convert --to kql --out dist/rules.kql            # single stream (FILE)
+preflight-detect convert --to splunk --out dist/splunk/           # one file per rule (DIR)
+preflight-detect convert --to sigma --rules rules --out sigma/    # PD-001.yml ... PD-025.yml
 ```
 
-| Backend | Converted (of 25) | Skipped |
-|---|---:|---|
-| Sigma-style YAML | 20 | PD-008, PD-009 (sequences); PD-005, PD-021, PD-025 (negated/combined operators) |
-| KQL | 23 | PD-008, PD-009 (need join/correlation logic) |
-| Splunk SPL | 23 | PD-008, PD-009 (need transaction/correlation logic) |
+`--to` selects `sigma`, `kql` or `splunk` (`--format` is accepted as an alias). `--out` writes to a single stream when given a file path (or `-`/stdout) and writes one file per rule when given an existing directory, a path ending in a path separator, or an extension-less path (`--output` is an alias). Output is deterministic: the same rules always produce byte-identical files. A `--rule ID` filter converts a single rule (per-rule file output or stream).
 
-Conversion is **lossless or skipped**. The tool never emits a backend rule that silently drops a condition. Sigma export uses a deterministic UUID per rule and preserves the native ID in `x-preflight-detect-rule`. Field names are the canonical dotted fields (`event.type`, `command.text`, ...); map them to your SIEM schema with ingest-time field extraction.
+| Backend | Converted (of 25) | Representation |
+|---|---:|---|
+| Sigma YAML | 25 (29 YAML documents: 25 rules + 2 extra stage docs for each of the two sequence rules) | One document per single-event rule; sequence rules become one base document per stage plus a `correlation` (`temporal_ordered`) document |
+| KQL | 25 | `AgentTelemetry \| where ...` per rule; sequence rules use `let stage_N = ...` and `join kind=inner` |
+| Splunk SPL | 25 | `search index=agent_telemetry ...` per rule; sequence rules add stage comments and a `\| transaction <group_by> maxspan=<within> startswith=... endswith=...` pipeline |
+
+How the mapping works and where it is approximate:
+
+- **Sigma:** every document has `title`, deterministic `id`, `status: experimental`, `description`, `logsource` (`product`/`category`, defaulting to `agent`), `detection`, `level`, `tags` (ATT&CK/ATLAS), and `x-preflight-detect-rule`. Canonical dotted fields are mapped to Sigma-safe underscore names (`command.text` → `command_text`, `prompt.text|re` → `prompt_text|re`; `|cased`, `|contains`, `|startswith`, `|endswith`, `|exists`, `|cidr`, and numeric modifiers are used where applicable). Negated operators (`not_regex`, `not_equals`, `not_contains`, `not_in`, `not_cidr`, `exists: false`) become a separate `filter` selection excluded with `condition: selection and not filter`; `any_of` rules become `selection_N` alternatives combined with `or`. Sequence rules become one stage document per stage (title suffixed `(stage N of M)`, each with its own deterministic ID) plus a correlation document with `type: temporal_ordered`, `rules` referencing the stage IDs, `group-by` (canonical group fields underscore-normalized) and `timespan`.
+- **KQL:** each rule block starts with `// ID [severity] title`, `// mode: ...` and a `// column map (table AgentTelemetry, timestamp column TimeGenerated): ...` comment mapping every canonical field to its column (`event.session_id` → `event_session_id`). Operators map to `==`, `!=`, `contains`, `startswith`, `endswith`, `matches regex`, `in~`, comparisons, `isnotempty`/`isempty` and `ipv4_is_in_range`. Sequence rules are `let stage_0 = ...; let stage_1 = ...; stage_0 | join kind=inner stage_1 on <group columns> | where ts_1 >= ts_0 and ts_1 - ts_0 <= <within>`.
+- **Splunk SPL:** `search index=agent_telemetry ...` with field comparisons (`=`, `=*...*`, `match(field, "regex")`, `cidr`, comparisons) and `AND`/`OR` grouping. Sequence rules add `stage N condition` comments and `| transaction <group_by> maxspan=<within> startswith=<stage 1> endswith=<last stage>`; for sequences with more than two stages a comment notes that intermediate stages must be verified inside each transaction.
+
+**Honest limits of the conversion:**
+
+- Field mapping is heuristic. The canonical dotted fields are not any vendor's schema: KQL/Splunk keep the dotted names as field/column names, Sigma normalizes dots to underscores, table/index names (`AgentTelemetry`, `agent_telemetry`) are placeholders, and you must map or extract fields at ingest time for your SIEM.
+- Generated queries are **not validated against a live SIEM** (no Microsoft Sentinel, Splunk or Sigma rule-engine execution in this repository). They are syntactically structured translations intended as reviewable starting points, not drop-in production detections.
+- Sequence correlation is approximated per backend: Sigma `temporal_ordered` correlation (which requires a backend that supports Sigma correlations), KQL inner joins (order and window relative to stage 0; more than two stages are chained), and Splunk `transaction` (grouping events in a window; intermediate stages of 3+ stage sequences are not enforced by the query itself).
+- Sigma documents use `status: experimental` and are not checked by `sigma check`/pySigma in CI; `x-preflight-detect-rule` and `x-preflight-detect-stage` are custom fields that strict Sigma validators may flag.
+- Rules with condition shapes a backend cannot express are still listed as skipped with a reason; none of the 25 built-in rules are skipped.
 
 ## GitHub Action
 
@@ -364,11 +397,11 @@ cosign verify-blob --bundle <archive>.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com <archive>
 ```
 
-Replace `<archive>` with a downloaded asset such as `preflight-detect_0.4.1_linux_amd64.tar.gz` and `<tag>` with the release tag (for example `v0.4.1`). Each `*.cdx.json` SBOM lists every file in its archive with SHA-256 and size, and can be verified the same way as an archive (substitute `<archive>.cdx.json` and `<archive>.cdx.json.sigstore.json`, or use `checksums.txt` to verify it). The release workflow runs the attestation and signature verification itself before publishing. CodeQL (Go) and OpenSSF Scorecard run in CI on pushes to `main`, pull requests, and weekly schedules.
+Replace `<archive>` with a downloaded asset such as `preflight-detect_0.5.0_linux_amd64.tar.gz` and `<tag>` with the release tag (for example `v0.5.0`). Each `*.cdx.json` SBOM lists every file in its archive with SHA-256 and size, and can be verified the same way as an archive (substitute `<archive>.cdx.json` and `<archive>.cdx.json.sigstore.json`, or use `checksums.txt` to verify it). The release workflow runs the attestation and signature verification itself before publishing. CodeQL (Go) and OpenSSF Scorecard run in CI on pushes to `main`, pull requests, and weekly schedules.
 
 ## Telemetry formats and privacy
 
-Supported in `v0.4.1`:
+Supported in `v0.5.0`:
 
 | Format | What is parsed | Example |
 |---|---|---|
@@ -377,7 +410,7 @@ Supported in `v0.4.1`:
 | `opencode` | OpenCode message exports: JSON array, `{messages: [...]}` or JSONL with `info`/`parts` (text and tool parts) | [fixture](fixtures/attacks/opencode-mcp-injection.json) |
 | `generic` | Canonical dotted fields or aliases in JSON/JSONL/JSON arrays | [fixture](fixtures/attacks/generic-read-then-mcp.jsonl) |
 | `agentir` | AgentIR investigation reports (`agentir.report/v1` JSON timelines) | [README tests](cmd/preflight-detect/main_test.go) |
-| `otlp` | OTLP JSON trace (`resourceSpans`) and log (`resourceLogs`) exports; also accepted live by `serve` | [README tests](cmd/preflight-detect/main_test.go) |
+| `otlp` | OTLP JSON trace (`resourceSpans`) and log (`resourceLogs`) exports; also accepted live by `serve` (JSON or protobuf) | [README tests](cmd/preflight-detect/main_test.go) |
 
 The canonical event model is documented in [docs/telemetry-spec.md](docs/telemetry-spec.md). Text fields are clipped to 8 KiB by default (`--max-text-bytes`), directories are walked for `.jsonl`, `.ndjson`, `.json` and `.log` files, and files above 64 MiB are skipped (`--max-file-bytes`).
 
@@ -395,9 +428,9 @@ preflight-detect/
 │   ├── rules/                 # YAML loader, validation, matcher, sequence engine
 │   ├── replay/                # fixture manifest runner
 │   ├── coverage/              # rule / severity / ATT&CK / ATLAS coverage
-│   ├── backend/               # Sigma, KQL and Splunk conversion
+│   ├── backend/               # Sigma, KQL and Splunk conversion (all 25 rules incl. sequences)
 │   ├── report/                # text, JSON, SARIF, OCSF, Markdown, HTML
-│   ├── ingest/                # opt-in live OTLP JSON HTTP receiver
+│   ├── ingest/                # opt-in live OTLP/HTTP receiver (JSON + protobuf), TLS, rate limiting, file tailer
 │   ├── mutate/                # deterministic bounded fixture mutation testing
 │   ├── scaffold/              # `init` starter project files
 │   └── version/
@@ -431,13 +464,13 @@ go test ./internal/rules -run=^$ -fuzz=FuzzMatchEvent -fuzztime=30s
 go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
 ```
 
-The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion, live receiver framing/auth/limits/stateful correlation, scaffolding, mutation testing, CLI behavior/exit codes and JSON report schema validation (`internal/schemacheck`, which validates the committed example and a freshly generated report for every fixture). Fuzz targets treat rule YAML and telemetry as untrusted and assert that parsing, validation and evaluation never panic and always produce JSON-serializable output.
+The test suite covers normalizers, matcher operators, sequence windowing and session grouping, fixture replay, coverage accounting, backend conversion (all 25 rules, YAML parse of Sigma, sequence correlation, per-rule files), live receiver framing/auth/limits/stateful correlation, OTLP protobuf decoding, metrics, TLS, rate limiting, file tailing (truncation/rotation/oversized lines/graceful shutdown), scaffolding, mutation testing, CLI behavior/exit codes and JSON report schema validation (`internal/schemacheck`, which validates the committed example and a freshly generated report for every fixture). Fuzz targets treat rule YAML and telemetry as untrusted and assert that parsing, validation and evaluation never panic and always produce JSON-serializable output.
 
 Release artifacts can be built and checked locally:
 
 ```sh
 bash scripts/build-release.sh
-python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.4.1
+python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.5.0
 ```
 
 ## Limits and roadmap
@@ -445,18 +478,22 @@ python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.4
 **Known limits (alpha):**
 
 - Heuristic detections produce false positives and false negatives; every rule documents possible benign causes.
-- The offline commands remain stateless per invocation. `serve` adds bounded in-process state across HTTP requests (default 2048 events, 30-minute timestamp retention, `--state-buffer`/`--retention` tunable); state is not persisted across restarts and is not shared between processes.
-- OTLP ingestion is **JSON over HTTP** only. There is no OTLP gRPC listener, no protobuf decoding, no OTLP metrics ingestion and no live collector/tailing mode. OTLP JSON trace/log exports are read as files by `scan` or posted to `serve`.
-- `serve` is an evaluation receiver, not a hardened internet-facing service: it binds loopback by default, refuses non-loopback binds without a bearer token, and has body/header limits and HTTP timeouts, but it has no TLS termination, rate limiting, multi-tenant isolation or durable queue. Put it behind a local reverse proxy if it must be exposed.
+- The offline commands remain stateless per invocation. `serve` adds bounded in-process state across HTTP requests and tailed files (default 2048 events, 30-minute timestamp retention, `--state-buffer`/`--retention` tunable); state is not persisted across restarts and is not shared between processes.
+- **OTLP transport:** `serve` supports OTLP/HTTP JSON and OTLP/HTTP protobuf (`Content-Type: application/x-protobuf`) for traces, logs and metrics via a minimal stdlib-only protobuf decoder (the OTLP trace/log/metric subset only). **OTLP/gRPC is not implemented**: `--grpc-listen` fails closed with `gRPC transport requires the optional grpc build` (exit `1`) and gRPC is roadmap.
+- **Metrics are not evaluated by rules:** `POST /v1/metrics` validates the export, sums counters and returns `events: 0`, `findings: []` and bounded summary `warnings` (including tool/GenAI and error-related metric names). Metric names are capped at 32 in warnings.
+- **File tailing is polling-based** (`--tail`, `--tail-interval` default `1s`), not inotify/kqueue/ReadDirectoryChangesW; there are no Windows-specific tailing optimizations. Initial file content is skipped; rotation is detected by file identity and truncation by size; lines over 1 MiB are skipped with a warning; reads and evaluated lines are bounded per poll (4 MiB / 4096 lines).
+- **`serve` is an evaluation receiver**, not a hardened internet-facing service: it binds loopback by default, refuses non-loopback binds without a bearer token, and now supports optional TLS 1.2+ (`--tls-cert`/`--tls-key`, HSTS, plaintext refused on the TLS listener) and token-bucket rate limiting (`--rate-limit`, `429` + `Retry-After`, `/healthz` exempt), plus body/header limits and HTTP timeouts. It still has no durable queue, multi-tenant isolation or persistent state; rate limiting is per-process and in-memory.
 - OTLP GenAI mapping is best-effort over common semantic-convention attributes (`gen_ai.*`, `mcp.*`, tool-name heuristics); unknown spans/logs become generic events or carry their original attributes rather than being dropped silently.
 - OCSF export maps findings to Detection Finding (class_uid 2004) events; unmatched fields (rule ID, tags, references, false-positive notes, session/event IDs) are preserved under `unmapped` and `evidences[].data`.
-- Sigma/KQL/Splunk outputs are single-event translations; sequence rules require backend-specific correlation.
+- Sigma/KQL/Splunk conversion is heuristic and **not validated against a live SIEM**; field/table/index names are placeholders and sequence correlation is approximated per backend (Sigma `temporal_ordered`, KQL joins, Splunk `transaction`). See [SIEM conversion](#siem-conversion).
 - Prompt-injection rules detect language patterns, not semantic intent. They are leads, not verdicts.
 - Secret redaction covers common patterns; custom credential formats may pass through if `--no-redact` is not handled carefully.
 
 **Roadmap:**
 
-- v0.5: ClickHouse/Elastic/Sentinel backends, sequence conversion for KQL/Splunk, OTLP gRPC/metrics receiver, Preflight Fleet integration.
+- OTLP/gRPC receiver transport (optional grpc build; `--grpc-listen` currently fails closed) and rule-based evaluation of metrics.
+- ClickHouse/Elastic/Sentinel backends, validated Sigma/KQL/Splunk output, event-time windows for KQL/Splunk sequence conversions.
+- Additional harness normalizers and real-world benign-corpus contributions, Preflight Fleet integration.
 - Later: trace-to-rule synthesis, signed community detection packs, adversarial mutation testing of detections, benign-corpus privacy transforms.
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
@@ -476,6 +513,16 @@ Preflight Detect is the **detect** layer of a seven-project open-source stack fo
 | External ASM | [mcpmap](https://github.com/Amirhosseing/mcpmap) | Authorized, passive-first discovery of external MCP, A2A and OAuth endpoints |
 
 Portfolio hub: [@Amirhosseing](https://github.com/Amirhosseing) · Fixture ground truth: [`fixtures/`](fixtures/)
+
+## Documentation
+
+- [docs/live-receiver.md](docs/live-receiver.md) — `serve` flags, HTTP API, protobuf/metrics, TLS, rate limiting, file tailing, security policy and limits.
+- [docs/telemetry-spec.md](docs/telemetry-spec.md) — canonical event model (`preflight-detect.event/v1`) and harness mappings.
+- [docs/detection-authoring.md](docs/detection-authoring.md) — rule schema, operators and authoring walkthrough.
+- [docs/coverage.md](docs/coverage.md) — rule, severity, ATT&CK and ATLAS coverage snapshot.
+- [docs/threat-model.md](docs/threat-model.md) — trust boundaries and assumptions.
+- [schemas/README.md](schemas/README.md) — JSON Schema for `scan --out json` and compatibility notes.
+- [CHANGELOG.md](CHANGELOG.md) — release notes.
 
 ## Contributing
 

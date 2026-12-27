@@ -2,7 +2,7 @@
 """Generate CycloneDX 1.5 SBOMs for the release archives in a dist directory.
 
 Usage:
-    python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.4.1
+    python3 scripts/make-sbom.py --dist dist --tool "Preflight Detect" --version 0.5.0
 
 For every dist/*.tar.gz and dist/*.zip archive the script hashes each regular
 file member (SHA-256 + size) and writes a deterministic CycloneDX 1.5 JSON SBOM

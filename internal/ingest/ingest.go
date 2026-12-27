@@ -1,23 +1,31 @@
-// Package ingest implements the opt-in live OTLP JSON receiver.
+// Package ingest implements the opt-in live OTLP receiver and file tailer.
 //
 // The receiver is deliberately small and defensive: it binds loopback by
 // default, refuses non-loopback binds without a bearer token, caps request
 // bodies, uses HTTP timeouts, never executes ingested data, and evaluates
 // normalized events with the same rule engine as `preflight-detect scan`.
+//
+// OTLP/HTTP JSON is accepted for traces, logs and metrics. OTLP/HTTP protobuf
+// (Content-Type: application/x-protobuf) is accepted for traces, logs and
+// metrics through a minimal stdlib-only wire decoder. OTLP gRPC is not
+// implemented (see docs/live-receiver.md).
 package ingest
 
 import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -83,12 +91,29 @@ type Config struct {
 	// Retention drops buffered events older than this relative to the newest
 	// timestamp seen. Zero uses DefaultRetention.
 	Retention time.Duration
+	// TLSCertFile and TLSKeyFile enable TLS (1.2+) when both are set. Setting
+	// only one is a configuration error; the plaintext listener is never
+	// started when TLS is configured.
+	TLSCertFile string
+	TLSKeyFile  string
+	// RateLimit is the ingest requests-per-second token bucket capacity
+	// (burst equals RateLimit). Zero disables rate limiting. /healthz is
+	// never rate limited.
+	RateLimit int
+	// TailFiles lists JSONL / OTLP-JSON files followed while serving. The
+	// initial content of each file is treated as already processed (tail -f
+	// semantics); only lines appended after startup are evaluated.
+	TailFiles []string
+	// TailInterval is the polling interval for tailed files. Zero uses
+	// DefaultTailInterval (1s).
+	TailInterval time.Duration
 }
 
 // Stats summarizes what the receiver processed.
 type Stats struct {
 	Requests     int64 `json:"requests"`
 	Rejected     int64 `json:"rejected"`
+	RateLimited  int64 `json:"rate_limited"`
 	Events       int64 `json:"events"`
 	Findings     int64 `json:"findings"`
 	ThresholdMet bool  `json:"threshold_met"`
@@ -107,6 +132,13 @@ type Response struct {
 
 // ErrUnsafeListen reports a non-loopback listen address without a token.
 var ErrUnsafeListen = errors.New("refusing to listen on a non-loopback address without a bearer token")
+
+// ErrGRPCUnsupported reports that OTLP/gRPC was requested but this build has
+// no gRPC transport (OTLP/HTTP JSON and protobuf are supported instead).
+var ErrGRPCUnsupported = errors.New("gRPC transport requires the optional grpc build; OTLP/gRPC is not implemented (use OTLP/HTTP: JSON or protobuf)")
+
+// ErrTLSConfig reports an incomplete or invalid TLS configuration.
+var ErrTLSConfig = errors.New("invalid TLS configuration: --tls-cert and --tls-key must both be provided")
 
 // IsLoopbackHost reports whether host is a loopback literal or localhost.
 func IsLoopbackHost(host string) bool {
@@ -150,6 +182,8 @@ type Handler struct {
 
 	eventsFile   *os.File
 	findingsFile *os.File
+
+	limiter *rateLimiter
 
 	// now is the receiver clock used to bound future-dated timestamps. Tests
 	// may replace it; nil means time.Now.
@@ -201,12 +235,32 @@ func New(cfg Config, rs *rules.RuleSet) (*Handler, error) {
 	if !validSeverity(cfg.FailOn) {
 		return nil, fmt.Errorf("ingest: invalid fail-on severity %q", cfg.FailOn)
 	}
+	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
+		return nil, ErrTLSConfig
+	}
+	if cfg.TLSCertFile != "" {
+		if _, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile); err != nil {
+			return nil, fmt.Errorf("ingest: load TLS certificate/key: %w", err)
+		}
+	}
+	if cfg.RateLimit < 0 {
+		return nil, fmt.Errorf("ingest: --rate-limit must be zero (disabled) or positive")
+	}
+	if cfg.TailInterval < 0 {
+		return nil, fmt.Errorf("ingest: --tail-interval must be positive")
+	}
+	if cfg.TailInterval == 0 {
+		cfg.TailInterval = DefaultTailInterval
+	}
 	opt := normalize.DefaultOptions()
 	opt.Format = normalize.FormatOTLP
 	opt.Redact = true
 	opt.MaxTextBytes = cfg.MaxTextBytes
 	opt.MaxFileBytes = cfg.MaxBodyBytes
 	h := &Handler{cfg: cfg, rs: rs, opt: opt}
+	if cfg.RateLimit > 0 {
+		h.limiter = newRateLimiter(cfg.RateLimit, nil)
+	}
 	if cfg.OutDir != "" {
 		if err := os.MkdirAll(cfg.OutDir, 0o755); err != nil {
 			return nil, fmt.Errorf("ingest: create out-dir: %w", err)
@@ -286,8 +340,14 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
-// ServeHTTP routes GET /healthz, POST /v1/traces and POST /v1/logs.
+// ServeHTTP routes GET /healthz and POST /v1/traces, /v1/logs, /v1/metrics.
+// Ingest endpoints accept OTLP/HTTP JSON and OTLP/HTTP protobuf bodies.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.cfg.TLSCertFile != "" {
+		// The listener is TLS-only when certificates are configured; this is
+		// defense in depth if the handler is ever mounted on a plaintext mux.
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+	}
 	switch r.URL.Path {
 	case "/healthz":
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -302,7 +362,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 		return
-	case "/v1/traces", "/v1/logs":
+	case "/v1/traces", "/v1/logs", "/v1/metrics":
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 		return
@@ -317,11 +377,32 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.reject(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
+	if h.limiter != nil {
+		if ok, wait := h.limiter.allow(); !ok {
+			secs := int(math.Ceil(wait))
+			if secs < 1 {
+				secs = 1
+			}
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			h.mu.Lock()
+			h.stats.RateLimited++
+			h.mu.Unlock()
+			writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+			return
+		}
+	}
 	signal := "traces"
 	requiredKey := "resourceSpans"
-	if r.URL.Path == "/v1/logs" {
+	protoDecode := decodeOTLPTracesProtobuf
+	switch r.URL.Path {
+	case "/v1/logs":
 		signal = "logs"
 		requiredKey = "resourceLogs"
+		protoDecode = decodeOTLPLogsProtobuf
+	case "/v1/metrics":
+		signal = "metrics"
+		requiredKey = "resourceMetrics"
+		protoDecode = decodeOTLPMetricsProtobuf
 	}
 
 	body := http.MaxBytesReader(w, r.Body, h.cfg.MaxBodyBytes)
@@ -335,19 +416,65 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.reject(w, http.StatusBadRequest, "could not read request body")
 		return
 	}
-	if len(strings.TrimSpace(string(data))) == 0 {
+	if len(data) == 0 || (isJSONContentType(r) && len(strings.TrimSpace(string(data))) == 0) {
 		h.reject(w, http.StatusBadRequest, "empty request body")
 		return
 	}
-	var root map[string]json.RawMessage
-	if err := json.Unmarshal(data, &root); err != nil || root == nil {
-		h.reject(w, http.StatusBadRequest, "request body must be an OTLP JSON object")
+
+	if signal == "metrics" {
+		var root map[string]any
+		if isProtobufContentType(r) {
+			root, err = decodeOTLPMetricsProtobuf(data)
+		} else {
+			root, err = decodeOTLPMetricsJSON(data)
+		}
+		if err != nil || root == nil {
+			h.reject(w, http.StatusBadRequest, "request body must be an OTLP metrics export")
+			return
+		}
+		items, _ := root["resourceMetrics"].([]any)
+		if len(items) == 0 {
+			h.reject(w, http.StatusBadRequest, "expected OTLP metrics export with non-empty resourceMetrics")
+			return
+		}
+		resp, status, err := h.processMetrics(summarizeOTLPMetrics(root))
+		if err != nil {
+			writeError(w, status, "could not persist or evaluate findings")
+			return
+		}
+		w.Header().Set("X-Preflight-Request-Id", resp.RequestID)
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(root[requiredKey], &items); err != nil || len(items) == 0 {
-		h.reject(w, http.StatusBadRequest, fmt.Sprintf("expected OTLP JSON %s export with non-empty %s", signal, requiredKey))
-		return
+
+	if isProtobufContentType(r) {
+		root, derr := protoDecode(data)
+		if derr != nil {
+			h.reject(w, http.StatusBadRequest, fmt.Sprintf("could not decode OTLP protobuf %s export: %v", signal, derr))
+			return
+		}
+		items, _ := root[requiredKey].([]any)
+		if len(items) == 0 {
+			h.reject(w, http.StatusBadRequest, fmt.Sprintf("expected OTLP protobuf %s export with non-empty %s", signal, requiredKey))
+			return
+		}
+		jsonBody, merr := json.Marshal(root)
+		if merr != nil {
+			h.reject(w, http.StatusBadRequest, "could not normalize OTLP protobuf")
+			return
+		}
+		data = jsonBody
+	} else {
+		var root map[string]json.RawMessage
+		if err := json.Unmarshal(data, &root); err != nil || root == nil {
+			h.reject(w, http.StatusBadRequest, "request body must be an OTLP JSON object")
+			return
+		}
+		var items []json.RawMessage
+		if err := json.Unmarshal(root[requiredKey], &items); err != nil || len(items) == 0 {
+			h.reject(w, http.StatusBadRequest, fmt.Sprintf("expected OTLP JSON %s export with non-empty %s", signal, requiredKey))
+			return
+		}
 	}
 
 	doc, perr := normalize.ParseBytes(data, "otlp-ingest://"+signal, h.opt)
@@ -363,6 +490,43 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-Preflight-Request-Id", resp.RequestID)
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// isProtobufContentType reports whether the request declares OTLP protobuf
+// (Content-Type: application/x-protobuf, optionally with parameters).
+func isProtobufContentType(r *http.Request) bool {
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	return ct == "application/x-protobuf" || ct == "application/protobuf"
+}
+
+func isJSONContentType(r *http.Request) bool {
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	return ct == "" || ct == "application/json" || strings.HasSuffix(ct, "+json")
+}
+
+// processMetrics handles /v1/metrics: metrics are summarized (bounded), never
+// evaluated by rules, and never touch the stateful event buffer. The response
+// carries events=0, an empty findings array and summary warnings.
+func (h *Handler) processMetrics(sum metricsSummary) (Response, int, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reqID++
+	resp := Response{
+		Schema:    ResponseSchema,
+		RequestID: fmt.Sprintf("req-%08d", h.reqID),
+		Signal:    "metrics",
+		Events:    0,
+		Findings:  []rules.Finding{},
+		Warnings:  sum.warnings(),
+	}
+	h.stats.Requests++
+	return resp, http.StatusOK, nil
 }
 
 func (h *Handler) reject(w http.ResponseWriter, status int, msg string) {
@@ -523,8 +687,9 @@ func (h *Handler) persistLocked(events []schema.Event, findings []rules.Finding)
 	return nil
 }
 
-// Serve runs the HTTP receiver until ctx is cancelled, then shuts down
-// gracefully. It returns counters collected before shutdown.
+// Serve runs the HTTP receiver (and any configured file tailers) until ctx is
+// cancelled, then shuts down gracefully. It returns counters collected before
+// shutdown.
 func Serve(ctx context.Context, cfg Config, rs *rules.RuleSet, stderr io.Writer) (Stats, error) {
 	if cfg.Listen == "" {
 		cfg.Listen = DefaultListen
@@ -541,6 +706,7 @@ func Serve(ctx context.Context, cfg Config, rs *rules.RuleSet, stderr io.Writer)
 	if err != nil {
 		return Stats{}, fmt.Errorf("listen %s: %w", cfg.Listen, err)
 	}
+	useTLS := cfg.TLSCertFile != "" && cfg.TLSKeyFile != ""
 	srv := &http.Server{
 		Handler:           h,
 		ReadHeaderTimeout: defaultReadHeaderTimeout,
@@ -549,27 +715,68 @@ func Serve(ctx context.Context, cfg Config, rs *rules.RuleSet, stderr io.Writer)
 		IdleTimeout:       defaultIdleTimeout,
 		MaxHeaderBytes:    defaultMaxHeaderBytes,
 	}
+	if useTLS {
+		cert, cerr := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
+		if cerr != nil {
+			_ = ln.Close()
+			return Stats{}, fmt.Errorf("load TLS certificate/key: %w", cerr)
+		}
+		// TLS 1.2 is the minimum accepted version; plaintext is never served
+		// on a listener configured with certificates.
+		srv.TLSConfig = &tls.Config{
+			MinVersion:   tls.VersionTLS12,
+			Certificates: []tls.Certificate{cert},
+		}
+		ln = tls.NewListener(ln, srv.TLSConfig)
+	}
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
+
 	auth := "disabled"
 	if cfg.Token != "" {
 		auth = "bearer"
 	}
-	fmt.Fprintf(stderr, "preflight-detect: listening on http://%s (traces POST /v1/traces, logs POST /v1/logs, auth=%s, fail-on=%s)\n", ln.Addr().String(), auth, cfg.FailOn)
+	scheme := "http"
+	if useTLS {
+		scheme = "https"
+	}
+	rate := "disabled"
+	if cfg.RateLimit > 0 {
+		rate = fmt.Sprintf("%d/s", cfg.RateLimit)
+	}
+	fmt.Fprintf(stderr, "preflight-detect: listening on %s://%s (traces POST /v1/traces, logs POST /v1/logs, metrics POST /v1/metrics, otlp=http-json+protobuf, tls=%v, auth=%s, rate-limit=%s, fail-on=%s)\n",
+		scheme, ln.Addr().String(), useTLS, auth, rate, cfg.FailOn)
+
+	// Start file tailers before waiting so appended lines are evaluated while
+	// the HTTP server runs. Each tailer shares the handler's bounded state
+	// buffer and output files.
+	tailCtx, stopTails := context.WithCancel(ctx)
+	defer stopTails()
+	tailDone := make(chan struct{})
+	go func() {
+		defer close(tailDone)
+		if len(cfg.TailFiles) > 0 {
+			h.runTailers(tailCtx, cfg, stderr)
+		}
+	}()
 
 	select {
 	case <-ctx.Done():
+		stopTails()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), defaultShutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			_ = srv.Close()
 		}
 		err := <-errCh
+		<-tailDone
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return h.Stats(), err
 		}
 		return h.Stats(), nil
 	case err := <-errCh:
+		stopTails()
+		<-tailDone
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return h.Stats(), err
 		}

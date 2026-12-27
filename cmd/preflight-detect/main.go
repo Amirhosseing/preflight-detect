@@ -93,10 +93,10 @@ Commands:
   coverage   Report rule, severity and MITRE technique coverage from fixtures
   rules      List loaded detection rules
   explain    Explain one rule and its detection logic
-  convert    Convert rules to Sigma, KQL or Splunk SPL
+  convert    Convert rules to Sigma, KQL or Splunk SPL (--to, --out FILE|DIR)
   normalize  Convert telemetry into canonical JSONL
   doctor     Validate rules, fixtures and the local setup
-  serve      Run the opt-in live OTLP JSON receiver on loopback
+  serve      Run the opt-in live OTLP/HTTP receiver (JSON + protobuf) and file tailer
   init       Scaffold a starter project with a rule and fixtures
   mutate     Run deterministic bounded mutation tests over fixtures
   version    Print version information
@@ -112,9 +112,12 @@ Examples:
   preflight-detect coverage --fixtures fixtures --out markdown
   preflight-detect rules
   preflight-detect explain PD-008
-  preflight-detect convert --format sigma --rule PD-019
+  preflight-detect convert --to sigma --rule PD-019
+  preflight-detect convert --to kql --out converted/kql
   preflight-detect normalize ./trace.jsonl
   preflight-detect serve --rules rules --out-dir out
+  preflight-detect serve --rules rules --tls-cert cert.pem --tls-key key.pem --rate-limit 20
+  preflight-detect serve --rules rules --tail ~/.claude/projects/session.jsonl --tail-interval 500ms
   preflight-detect init ./my-detections
   preflight-detect mutate --rules rules --fixtures fixtures --seed 1 --cases 32
 
@@ -579,38 +582,110 @@ func cmdExplain(args []string, stdout, stderr io.Writer) int {
 func cmdConvert(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("convert", stderr)
 	rulesDir := fs.String("rules", defaultDir("rules", "PREFLIGHT_DETECT_RULES"), "rules directory")
-	format := fs.String("format", "", "backend format: sigma, kql or splunk")
+	to := fs.String("to", "", "target format: sigma, kql or splunk")
+	format := fs.String("format", "", "alias of --to (sigma, kql or splunk)")
 	ruleID := fs.String("rule", "", "convert only one rule ID")
-	output := fs.String("output", "", "write converted output to file")
+	out := fs.String("out", "", "write to FILE, or one file per rule when DIR is an existing directory, ends with a path separator, or has no extension")
+	output := fs.String("output", "", "alias of --out")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: preflight-detect convert --format sigma|kql|splunk [flags]")
+		fmt.Fprintln(stderr, "Usage: preflight-detect convert --to sigma|kql|splunk [--out FILE|DIR] [--rule ID] [flags]")
 		fs.PrintDefaults()
 	}
-	if _, code, err := parseCommand(fs, args); err != nil {
+	positional, code, err := parseCommand(fs, args)
+	if err != nil {
 		if code == exitOK {
 			return exitOK
 		}
 		return fail(stderr, err)
 	}
-	if *format == "" {
-		return fail(stderr, fmt.Errorf("--format is required (sigma, kql or splunk)"))
+	if len(positional) > 0 {
+		return fail(stderr, fmt.Errorf("convert takes no positional arguments (got %q)", positional[0]))
+	}
+	target := strings.ToLower(strings.TrimSpace(*to))
+	if target == "" {
+		target = strings.ToLower(strings.TrimSpace(*format))
+	}
+	if target == "" {
+		return fail(stderr, fmt.Errorf("--to is required (sigma, kql or splunk)"))
+	}
+	switch target {
+	case "sigma", "kql", "splunk":
+	default:
+		return fail(stderr, fmt.Errorf("unsupported --to %q (want sigma, kql or splunk)", target))
+	}
+	outPath := strings.TrimSpace(*out)
+	if outPath == "" {
+		outPath = strings.TrimSpace(*output)
 	}
 	rs, err := loadRules(*rulesDir)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	content, stats, err := backend.Convert(rs, *format, *ruleID)
+	if outPath != "" && isDirOutput(outPath) {
+		return convertToDir(rs, target, *ruleID, outPath, stderr)
+	}
+	content, stats, err := backend.Convert(rs, target, *ruleID)
 	if err != nil {
 		return fail(stderr, err)
 	}
-	if err := writeOutput(*output, content, stdout); err != nil {
+	if err := writeOutput(outPath, content, stdout); err != nil {
 		return fail(stderr, err)
 	}
+	reportConvertStats(stderr, stats)
+	return exitOK
+}
+
+// isDirOutput decides whether --out names a directory. Existing directories,
+// paths ending in a separator and extension-less paths are directories;
+// anything else (for example rules.yml or out/all.kql) is a single file.
+func isDirOutput(path string) bool {
+	if info, err := os.Stat(path); err == nil {
+		return info.IsDir()
+	}
+	if strings.HasSuffix(path, "/") || strings.HasSuffix(path, `\`) {
+		return true
+	}
+	return filepath.Ext(path) == ""
+}
+
+func convertToDir(rs *rules.RuleSet, target, ruleID, dir string, stderr io.Writer) int {
+	selected := append([]rules.Rule(nil), rs.Rules...)
+	if ruleID != "" {
+		rule, ok := rs.Get(ruleID)
+		if !ok {
+			return fail(stderr, fmt.Errorf("unknown rule %q", ruleID))
+		}
+		selected = []rules.Rule{rule}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fail(stderr, err)
+	}
+	stats := backend.Stats{Format: target}
+	ext := backend.Extension(target)
+	for _, rule := range selected {
+		content, err := backend.ConvertRule(rule, target)
+		if err != nil {
+			stats.Skipped = append(stats.Skipped, backend.SkippedRule{ID: rule.ID, Reason: err.Error()})
+			continue
+		}
+		path := filepath.Join(dir, rule.ID+"."+ext)
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			return fail(stderr, err)
+		}
+		stats.Converted++
+	}
+	reportConvertStats(stderr, stats)
+	if len(stats.Skipped) > 0 && stats.Converted == 0 {
+		return exitError
+	}
+	return exitOK
+}
+
+func reportConvertStats(stderr io.Writer, stats backend.Stats) {
 	fmt.Fprintf(stderr, "preflight-detect: converted %d rule(s), skipped %d for %s\n", stats.Converted, len(stats.Skipped), stats.Format)
 	for _, s := range stats.Skipped {
 		fmt.Fprintf(stderr, "  skipped %s: %s\n", s.ID, s.Reason)
 	}
-	return exitOK
 }
 
 // ---------- normalize ----------
@@ -726,18 +801,34 @@ func cmdDoctor(args []string, stdout, stderr io.Writer) int {
 
 // ---------- serve ----------
 
+// stringListFlag is a repeatable string flag (--tail FILE --tail FILE).
+type stringListFlag []string
+
+func (s *stringListFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringListFlag) Set(v string) error {
+	*s = append(*s, v)
+	return nil
+}
+
 func cmdServe(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("serve", stderr)
 	listen := fs.String("listen", ingest.DefaultListen, "TCP listen address (loopback only unless a bearer token is configured)")
 	rulesDir := fs.String("rules", defaultDir("rules", "PREFLIGHT_DETECT_RULES"), "rules directory")
 	outDir := fs.String("out-dir", "", "append events.jsonl and findings.jsonl to this directory (optional)")
 	tokenFile := fs.String("token-file", "", "file containing a bearer token (or set PREFLIGHT_DETECT_TOKEN; required for non-loopback)")
-	maxBody := fs.Int64("max-body-bytes", ingest.DefaultMaxBodyBytes, "maximum OTLP JSON request body in bytes")
+	maxBody := fs.Int64("max-body-bytes", ingest.DefaultMaxBodyBytes, "maximum OTLP/HTTP request body in bytes (JSON or protobuf)")
 	maxText := fs.Int("max-text-bytes", ingest.DefaultMaxTextBytes, "maximum bytes retained per text field")
 	stateful := fs.Bool("stateful", true, "correlate sequence rules across requests with a bounded event buffer")
 	stateBuffer := fs.Int("state-buffer", ingest.DefaultStateBuffer, "maximum events retained for cross-request correlation")
 	retention := fs.Duration("retention", ingest.DefaultRetention, "drop buffered events older than this relative to the newest timestamp")
 	failOn := fs.String("fail-on", rules.SeverityHigh, "exit 2 at shutdown if any finding met this severity: critical, high, medium, low, info, none")
+	tlsCert := fs.String("tls-cert", "", "PEM certificate chain file; enables TLS (1.2+) and requires --tls-key")
+	tlsKey := fs.String("tls-key", "", "PEM private key file; required with --tls-cert")
+	rateLimit := fs.Int("rate-limit", 0, "ingest requests per second (token bucket; 0 disables); 429 + Retry-After when exceeded; /healthz is exempt")
+	tail := &stringListFlag{}
+	fs.Var(tail, "tail", "follow a JSONL or OTLP-JSON file and evaluate appended lines (repeatable)")
+	tailInterval := fs.Duration("tail-interval", ingest.DefaultTailInterval, "polling interval for --tail files")
+	grpcListen := fs.String("grpc-listen", "", "OTLP/gRPC listen address (not implemented in this build; fails closed with a clear message)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: preflight-detect serve [flags]")
 		fs.PrintDefaults()
@@ -754,6 +845,21 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 	}
 	if !validSeverity(*failOn) {
 		return fail(stderr, fmt.Errorf("invalid --fail-on %q", *failOn))
+	}
+	if strings.TrimSpace(*grpcListen) != "" {
+		return fail(stderr, ingest.ErrGRPCUnsupported)
+	}
+	if (*tlsCert == "") != (*tlsKey == "") {
+		return fail(stderr, ingest.ErrTLSConfig)
+	}
+	if *rateLimit < 0 {
+		return fail(stderr, fmt.Errorf("--rate-limit must be zero (disabled) or positive"))
+	}
+	if *tailInterval <= 0 {
+		return fail(stderr, fmt.Errorf("--tail-interval must be positive"))
+	}
+	if *maxBody <= 0 {
+		return fail(stderr, fmt.Errorf("--max-body-bytes must be positive"))
 	}
 	token := strings.TrimSpace(os.Getenv("PREFLIGHT_DETECT_TOKEN"))
 	if *tokenFile != "" {
@@ -780,6 +886,11 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 		Stateful:     *stateful,
 		StateBuffer:  *stateBuffer,
 		Retention:    *retention,
+		TLSCertFile:  *tlsCert,
+		TLSKeyFile:   *tlsKey,
+		RateLimit:    *rateLimit,
+		TailFiles:    []string(*tail),
+		TailInterval: *tailInterval,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -787,7 +898,7 @@ func cmdServe(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	fmt.Fprintf(stderr, "preflight-detect: served %d request(s), %d event(s), %d finding(s), %d rejected\n", stats.Requests, stats.Events, stats.Findings, stats.Rejected)
+	fmt.Fprintf(stderr, "preflight-detect: served %d request(s), %d event(s), %d finding(s), %d rejected, %d rate-limited\n", stats.Requests, stats.Events, stats.Findings, stats.Rejected, stats.RateLimited)
 	if stats.ThresholdMet {
 		return exitFindings
 	}

@@ -197,7 +197,7 @@ Redaction is intentionally pattern-based and applies to string fields. It is **n
 
 ## Limits
 
-- `scan` reads files locally; it does not tail or subscribe to harness output. The opt-in `serve` command accepts OTLP JSON trace/log exports over HTTP on loopback by default and evaluates each request; it does not persist state across restarts.
+- `scan` reads files locally; it does not tail or subscribe to harness output. The opt-in `serve` command accepts OTLP/HTTP JSON and protobuf trace/log exports (and summarizes metrics) over HTTP on loopback by default, evaluates each request, and can additionally follow local JSONL/OTLP-JSON files with `--tail` (polling). It does not persist state across restarts; OTLP/gRPC is not implemented.
 - Large files (> `--max-file-bytes`, default 64 MiB) are skipped with a warning.
 - Non-JSON lines in JSONL files are skipped and warned on; the scan continues.
 - `attributes.input` is truncated JSON of tool arguments; binary inputs are stringified.

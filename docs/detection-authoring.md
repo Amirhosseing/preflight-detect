@@ -198,7 +198,12 @@ go test ./internal/rules -run=^$ -fuzz=FuzzRuleLoadAndEvaluate -fuzztime=30s
 
 ## What gets skipped by converters
 
-`convert --format sigma|kql|splunk` converts single-event rules whose conditions map losslessly. Rules with `sequence`, combined/negated regex conditions, or operators the backend cannot express are listed as skipped with a reason and the conversion summary reports the counts. Do not hand-edit generated rules without re-running `preflight-detect test` and documenting the divergence from the native rule.
+`convert --to sigma|kql|splunk` (alias `--format`) converts every built-in rule, including `sequence` and combined negated conditions:
+
+- `match` and `any_of` rules map to one Sigma selection map (or `selection_N` alternatives), a KQL `where` clause or a Splunk search expression. Negated operators become a Sigma `filter` selection excluded with `not filter`.
+- `sequence` rules map to Sigma stage documents plus a `temporal_ordered` correlation document, KQL `let stage_N` queries joined with `kind=inner`, or a Splunk `transaction` pipeline with stage-condition comments.
+
+Conversion is **heuristic, not validated against a live SIEM**. Field names are the canonical dotted fields: KQL and Splunk keep them as field/column names (KQL also emits a `// column map` comment), Sigma normalizes dots to underscores (`command.text` → `command_text`), and table/index names (`AgentTelemetry`, `agent_telemetry`) are placeholders. Rules with condition shapes a backend cannot express (for example an unknown operator) are still listed as skipped with a reason and the conversion summary reports the counts. Do not hand-edit generated rules without re-running `preflight-detect test` and documenting the divergence from the native rule.
 
 ## Review checklist
 
