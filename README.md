@@ -34,7 +34,7 @@ Findings: 4  (critical 1, high 3, medium 0, low 0, info 0)
 
 **Alpha (`v0.5.0`).** The CLI, normalizers, rule engine, replay harness, converters, project scaffolder, mutation tester and opt-in live OTLP/HTTP receiver are implemented and tested, with **25 detections**, **18 fixtures**, **100% rule coverage in the fixture suite**, and **0 false positives on the included benign traces**. It is not a complete EDR, SIEM, or runtime agent: it is an offline detection-engineering toolkit that you can run in CI and on incident traces today, plus an opt-in loopback OTLP/HTTP receiver (`serve`, JSON + protobuf, optional TLS/rate limiting/file tailing) for evaluating agent telemetry as it arrives.
 
-Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise.
+Read [docs/threat-model.md](docs/threat-model.md) before relying on it for investigations. Findings are investigative leads, not proof of compromise. See also the [comparison and scope](docs/comparison.md) and [reproducible evidence method](docs/benchmark.md).
 
 ## What it does
 
